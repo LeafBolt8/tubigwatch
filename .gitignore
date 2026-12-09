@@ -44,6 +44,11 @@ Thumbs.db
 # Temporary AI knowledge-base sources (read-only clones, never committed)
 .ai-sources/
 
+# Agent skill bundles installed by `npx skills add` (third-party clones, never committed)
+.agents/
+.claude/
+skills-lock.json
+
 # Local agent workspace metadata (not part of the project)
 .freebuff/
 

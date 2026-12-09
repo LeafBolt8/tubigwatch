@@ -27,6 +27,8 @@ export default tseslint.config(
       '.next/**',
       'node_modules/**',
       '.ai-sources/**',
+      '.agents/**',
+      '.claude/**',
       'playwright-report/**',
       'test-results/**',
       'coverage/**',

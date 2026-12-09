@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', '.agents/**', '.claude/**'],
   },
   resolve: {
     alias: {

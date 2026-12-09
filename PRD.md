@@ -1,0 +1,88 @@
+# PRD.md — TubigWatch product requirements
+
+Status: v1 live, with one open production defect. This document covers the shipped product and the Maynilad Recovery Upgrade (Passes 1–3).
+
+## 1. Problem statement
+
+Metro Manila households get water from two concessionaires: Maynilad and Manila Water. Interruptions are announced on separate websites, in tables that are hard to read on a phone during a storm. A resident has minutes to decide whether to fill buckets now or later, often on weak mobile data with no power.
+
+TubigWatch is a Progressive Web App that merges both concessionaires into one dashboard with per-barangay pages, a map, an offline cache, and Web Push alerts.
+
+Current production defect:
+
+- Maynilad's public WP REST endpoints (`/wp-json/interruptions/{emergency,scheduled,rotational}`) answer every request from this network with HTTP 403 and a Cloudflare "Just a moment..." challenge page. A browser User-Agent does not change the result.
+- `src/lib/ingestion/maynilad.ts` therefore throws on `!res.ok`, `scripts/scrape.ts` catches the error, and the merged list contains only Manila Water rows.
+- The save guard is `normalized.length > 0`, so a Manila-Water-only snapshot **replaces** the previous snapshot, which may still hold real Maynilad outages. The timestamp is refreshed.
+- Result: Maynilad outages disappear from the product with no warning, and the 36-hour staleness check cannot detect it. This violates the invariant "never collapse 'no data' into 'no outages'".
+
+## 2. Non-goals
+
+- No user accounts, no login, no profiles.
+- No runtime LLM scraping in the production live path. The Gemini module stays out of the reader path.
+- Never collapse missing data into "no outages", at any layer.
+- No historical analytics dashboard, no Tagalog translation at v1.
+- No new runtime dependency without a written reason and Xavi's approval.
+- No change to the locked stack: Next.js 15 App Router, React 19, TypeScript strict, Tailwind v4, Zod 3, npm.
+
+## 3. Personas
+
+**Resident.** In Quezon City, Makati, Taguig, Pasig, Caloocan or an outlying Rizal/Cavite city. Wants to know: is my barangay affected, when does it start, when does it end. Uses a phone, one hand, sometimes offline.
+
+**Operator.** Runs the six-hourly scrape and manual overrides. Wants to know: did each source succeed, when did it last succeed, and what exactly failed. Today the operator cannot tell a blocked source from a quiet day.
+
+## 4. Functional requirements
+
+**FR-1 Per-concessionaire resilient snapshots.** The scrape records status per source (`ok` / `blocked` / `error`), `lastSuccessAt`, and a short `errorSummary`. A partial failure keeps the last-known-good rows for the failed source inside the staleness TTL instead of dropping them.
+
+**FR-2 Explicit source-health UI.** When a source has no fresh data, the UI shows a banner that names the source and the last successful time. It never shows an empty list as if the day were quiet. Copy follows the anti-slop rules: plain, no exclamation marks, no hedging.
+
+**FR-3 Restored Maynilad ingestion.** A Maynilad path that works from GitHub Actions, behind an injectable adapter (fetch or Playwright Chromium) so unit tests stay offline and write nothing to Redis.
+
+**FR-4 Idempotent normalization and consistent read surfaces.** Normalizing a row twice equals normalizing it once. `/api/outages` behaviour matches its tests, and the dashboard, city, barangay and API surfaces agree on the same snapshot and the same error strings.
+
+**FR-5 Preserve what already ships.** GIS map (`/map`, Leaflet plus `public/data/barangays-lowres.geojson`), SEO city and barangay pages, `robots.txt`, `sitemap.xml`, offline PWA shell, and Web Push subscriptions stay working.
+
+## 5. Security, performance and accessibility requirements
+
+Security:
+
+- Keep every header in `next.config.ts`: CSP, HSTS, CORP, COOP, `X-Frame-Options: DENY`, `nosniff`, referrer policy, permissions policy.
+- Timing-safe admin password comparison; rate limiting on API routes; Zod validation of every query parameter; length caps on search input.
+- No secrets in code, logs, or documents. `.env*` stays gitignored.
+- ReDoS-safe regexes in every parser and in the anti-slop guardrail.
+
+Performance:
+
+- First render must not wait on a multi-minute scrape. The dashboard reads the Redis snapshot.
+- Anti-slop and Google Modern Web Guidance baseline compliance: no layout shift, reserved image space, mobile-first layout that works at 320px.
+
+Accessibility:
+
+- WCAG AA minimum contrast, AAA for status text; 44×44px touch targets; visible focus; labels on every input; reduced-motion respected.
+
+CI:
+
+- Five gates, all must exit 0: `npm run typecheck`, `npm run lint` (ESLint plus `node scripts/check-antislop.mjs`), `npm run test` (Vitest plus the guardrail's own `node --test` suite), `npm run build`, `npm run e2e`.
+
+## 6. Acceptance criteria
+
+Pass 1 (`127.0.0.1:3001`):
+
+- A failing test reproduces the lost-Maynilad-rows case before the fix, and passes after it.
+- With Maynilad blocked and Manila Water healthy, the snapshot keeps the previous Maynilad rows and records Maynilad status as `blocked` with `lastSuccessAt`.
+- The dashboard shows the Maynilad banner in that state; a healthy scrape shows no banner.
+- Normalizing a row twice produces a byte-identical row.
+- `/api/outages` tests pass without changing their assertions.
+- All four gates green; dev server stopped with `http=000` proven.
+
+Pass 2 (`127.0.0.1:3002`):
+
+- The Maynilad adapter returns parsed outages from a recorded Playwright response, with no network in unit tests and no Redis write.
+- A blocked Cloudflare response is reported as `blocked`, never as an empty outage list.
+- The scraper's exit code is non-zero only when no source produced any row.
+
+Pass 3 (`127.0.0.1:3003`):
+
+- Playwright suite covers desktop and mobile, including Maynilad healthy and degraded banners.
+- SEO checks pass on `/city/*`, `/barangay/*`, `/cities`, `/robots.txt`, `/sitemap.xml`.
+- All five gates green; last dev server stopped with `http=000` proven.

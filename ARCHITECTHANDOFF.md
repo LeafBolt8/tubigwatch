@@ -1,0 +1,327 @@
+# ARCHITECTHANDOFF.md — TubigWatch cold-start brain
+
+Owner: Xavi (architect / DeepSeek-side planner).
+Executor: Iniesta (Windows 11 terminal executor).
+This file is the single cold-start document. Read it top to bottom before touching the repo.
+
+---
+
+## Section A — Boot Instructions, Rolling-Wave Roadmap & Verified Skill Inventory
+
+### A.1 Roles and read order
+
+| Role | Duty |
+|---|---|
+| Xavi | Architecture, task specs, gate review, root-cause decisions. Never types into the repo directly. |
+| Iniesta | Runs the terminal, edits files inside the stated scope, runs the gates, reports verbatim output. |
+
+Cold-start read order (every session, no exceptions):
+
+1. `AGENTS.md` — operating contract (scope, gates, commit discipline).
+2. `ARCHITECTURE.md` — locked stack and data model.
+3. `knowledge.md` — persistent data and skill memory.
+4. `STATUS.md` — roadmap, port allocation, latest verification evidence.
+5. `HANDOFF.md` — Windows 11 runbook and pass log.
+6. `PRD.md` — product requirements and acceptance criteria.
+7. This file — sections B–E while executing.
+
+Do not overwrite `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, or `knowledge.md`. They are preserved inputs.
+
+### A.2 Compact output discipline (mandatory from Pass 0-Adopt onward)
+
+- Target under about 120 lines per final response. High signal only.
+- Do not dump full file contents unless requested.
+- Collapse repeated identical warning lines into one line plus `[repeated N times]`.
+- Never omit or paraphrase exit codes, error text, test counts, installed skill names, touched paths, or the summary block.
+- Do not append the legacy `TELEMETRY PAYLOAD FOR DEEPSEEK` block. Xavi and Iniesta sessions close with the compact `=== PASS N GATE SUMMARY ===` block only.
+
+### A.3 Verified root cause — Maynilad ingestion returns zero rows
+
+Evidence from Pass 0-Clone-Verify Part 2 (probe run from this machine, 2026-12-09):
+
+| Endpoint | Status | Bytes | Cloudflare ray |
+|---|---|---|---|
+| `/wp-json/interruptions/emergency` | 403 | 5232 | `a671ec347ca9a262-MNL` |
+| `/wp-json/interruptions/scheduled` | 403 | 5232 | `a671ec3b1878bc43-MNL` |
+| `/wp-json/interruptions/rotational` | 403 | 5234 | `a671ec41a997ddd8-MNL` |
+
+- `content-type: text/html; charset=UTF-8`, `server: cloudflare`, body `<!DOCTYPE ...` and `<title>Just a moment...</title>`.
+- A browser User-Agent retry also returned 403 with the same challenge page (only the CSP nonce changed).
+- `fetchJsonText` in `src/lib/ingestion/maynilad.ts` throws `${url} returned 403 Forbidden` on `!res.ok`, and also rejects a non-`application/json` content type.
+
+Consequence in `scripts/scrape.ts`:
+
+- The Maynilad fetch is wrapped in `try/catch`; on failure `mayniladOutages` stays `[]` and only `console.error('Maynilad scrape failed', e)` is printed.
+- `merged = [...mayniladOutages, ...manilaWaterOutages]`, and the save guard is `if (normalized.length > 0)`.
+- So when Manila Water still returns rows, the snapshot is saved with **only** Manila Water rows and `timestamp: Date.now()`. The previous snapshot — which may still hold real Maynilad outages — is replaced. Maynilad outages disappear silently and the freshness check cannot see it, because the timestamp is new.
+- The "no outages at all" guard (`process.exit(1)`) does not protect this case: it only fires when both sources return nothing.
+
+Root cause in one sentence: a per-source partial failure is not modelled anywhere between ingestion and Redis, so a blocked Maynilad source is indistinguishable from "Maynilad has no outages".
+
+### A.4 Rolling-wave roadmap
+
+| Pass | Port | Scope |
+|---|---|---|
+| 0-Scout | none | Repository reconnaissance, state of the codebase. |
+| 0-Clone-Verify | none | Clone, `npm ci`, baseline gates, verbatim file capture, live endpoint probe. |
+| 0-Adopt | none | This pass. Curated skill bundle, ignore/attributes hygiene, four memory files. No dev server. |
+| 1 | `127.0.0.1:3001` | Per-source snapshot resilience and source-health UI. |
+| 2 | `127.0.0.1:3002` | Maynilad data recovery. |
+| 3 | `127.0.0.1:3003` | E2E verification, modern web and SEO polish. |
+
+Pass 1 (no new dependency expected):
+
+- Track per-concessionaire ingestion status in Redis: `ok` / `blocked` / `error`, plus `lastSuccessAt` and `errorSummary` per source.
+- Preserve the last-known-good Maynilad rows inside the staleness TTL instead of replacing them with nothing on a partial failure.
+- Surface a clear, anti-slop Maynilad unavailability banner that names the source and the last successful time. Never render "no outages" when the truth is "no data".
+- Fix double-normalization idempotency (a row normalized twice must equal a row normalized once).
+- Align `/api/outages` behaviour with its tests, RED before GREEN.
+
+Pass 2:
+
+- Choose and implement a Maynilad ingestion strategy that works from GitHub Actions: a Playwright Chromium context against the public interruption page or endpoint, and/or a verified official fallback channel.
+- Ship it behind an injectable adapter so unit tests run offline with zero Redis writes and zero network.
+- ReDoS-safe regexes only; no regex verified with `grep` (the shell eats backslash layers).
+
+Pass 3:
+
+- Full Playwright desktop and mobile E2E, including the Maynilad healthy and degraded banners.
+- Google Modern Web Guidance and Vercel web design audit.
+- Claude SEO checks on `/city/*`, `/barangay/*`, `/cities`, `/robots.txt`, `/sitemap.xml`.
+- All five gates green (`typecheck`, `lint`, `test`, `build`, `e2e`).
+
+### A.5 Verified skill inventory
+
+Installed with `npx skills@latest ... -a claude-code -y --copy` from `C:\Projects\tubigwatch`, then mirrored to the `.agents/` agent directory with `npx skills@latest install --agent codex --yes --copy` (both lists are byte-identical, 101 folders each).
+
+Both trees are gitignored (`.agents/`, `.claude/`, `skills-lock.json`) and excluded from TypeScript, ESLint and Vitest.
+
+```
+agent-handoff            ask-matt                 brainstorming
+chief-of-staff           chrome-extensions        claude-handoff
+code-review              codebase-design          deploy-to-vercel
+diagnosing-bugs          diagnosing-superpowers   dispatching-parallel-agents
+domain-modeling          executing-plans          finishing-a-development-branch
+git-guardrails-claude-code  grill-me              grill-with-docs
+grilling                 handoff                  implement
+implement-spec           improve-codebase-architecture  loop-me
+migrate-to-shoehorn      modern-web-guidance      perfect-docs
+playwright-best-practices  pr                     prototype
+receiving-code-review    requesting-code-review   research
+retro                    safe-regex-authoring     scaffold-exercises
+secret-patterns          security-review          seo
+seo-agentic              seo-audit                seo-backlinks
+seo-bing                 seo-cluster              seo-competitor-pages
+seo-content              seo-content-brief        seo-dataforseo
+seo-drift                seo-ecommerce            seo-flow
+seo-geo                  seo-google               seo-hreflang
+seo-image-gen            seo-images               seo-local
+seo-maps                 seo-page                 seo-plan
+seo-posthog              seo-programmatic         seo-schema
+seo-shopify              seo-sitemap              seo-sxo
+seo-technical            setup-matt-pocock-skills setup-pre-commit
+setup-ts-deep-modules    software-factory         subagent-driven-development
+systematic-debugging     tdd                      teach
+test-driven-development  to-questionnaire         to-spec
+to-tickets               triage                   using-git-worktrees
+using-superpowers        vercel-cli-with-tokens   vercel-composition-patterns
+vercel-optimize          vercel-react-best-practices  vercel-react-native-skills
+vercel-react-view-transitions  verification-before-completion  wait-what
+wayfinder                web-design-guidelines    web-testing
+wizard                   writing-beats            writing-for-agents
+writing-fragments        writing-guidelines       writing-plans
+writing-shape            writing-skills
+```
+
+Google Modern Web Guidance is present as `.agents/skills/modern-web-guidance` and `.claude/skills/modern-web-guidance`.
+
+Skill usage matrix (every installed folder appears in at least one row):
+
+| Pass | Skills |
+|---|---|
+| 0-Adopt (memory and handoff) | agent-handoff, handoff, claude-handoff, writing-skills, writing-for-agents, perfect-docs, writing-guidelines, wizard, wait-what |
+| All passes (method discipline) | using-superpowers, brainstorming, writing-plans, executing-plans, verification-before-completion, test-driven-development, tdd, systematic-debugging, diagnosing-bugs, diagnosing-superpowers, code-review, requesting-code-review, receiving-code-review, implement, implement-spec, to-spec, to-tickets, to-questionnaire, triage, research, grill-me, grilling, grill-with-docs, loop-me, ask-matt, setup-matt-pocock-skills, setup-pre-commit, setup-ts-deep-modules, codebase-design, domain-modeling, improve-codebase-architecture, git-guardrails-claude-code, using-git-worktrees, finishing-a-development-branch, pr, retro, chief-of-staff, dispatching-parallel-agents, subagent-driven-development, software-factory, wayfinder, teach, scaffold-exercises |
+| Pass 1 (resilience, UI, health banner) | modern-web-guidance, web-design-guidelines, vercel-react-best-practices, vercel-composition-patterns, vercel-optimize, vercel-react-view-transitions, vercel-cli-with-tokens, deploy-to-vercel, security-review, secret-patterns, safe-regex-authoring |
+| Pass 2 (Maynilad recovery) | safe-regex-authoring, security-review, secret-patterns, systematic-debugging, diagnosing-bugs, web-testing, playwright-best-practices, prototype, chrome-extensions |
+| Pass 3 (E2E, SEO, design audit) | playwright-best-practices, web-testing, modern-web-guidance, web-design-guidelines, writing-beats, writing-fragments, writing-shape, seo, seo-agentic, seo-audit, seo-backlinks, seo-bing, seo-cluster, seo-competitor-pages, seo-content, seo-content-brief, seo-dataforseo, seo-drift, seo-ecommerce, seo-flow, seo-geo, seo-google, seo-hreflang, seo-image-gen, seo-images, seo-local, seo-maps, seo-page, seo-plan, seo-posthog, seo-programmatic, seo-schema, seo-shopify, seo-sitemap, seo-sxo, seo-technical, migrate-to-shoehorn |
+| Installed, no TubigWatch use (kept for completeness) | vercel-react-native-skills |
+
+### A.6 Execution rules that never relax
+
+- **2-Strike Rule.** Two consecutive failures of one command means HALT. Report the exact command, its exit code, verbatim stdout/stderr, and the files touched on disk. Do not try a third variant.
+- **Red before green.** A behaviour change starts with a failing test. A bug starts with the failing test that reproduces it.
+- **Anti-reward-hacking.** Never weaken an assertion, skip a test, add a suppression, or swallow an error to get a green gate. Fix the cause.
+- **Sequential port teardown.** One dev server at a time. After a pass, stop the server and prove the port is closed with `curl -s -o /dev/null -w "http=%{http_code}\n" http://127.0.0.1:PORT` expecting `http=000`.
+- **Scope discipline.** Do the stated task and nothing else. Note improvements; do not make them.
+
+---
+
+## Section B — Immutable Security, Determinism & Hygiene Invariants
+
+Stack (locked; a substitution needs a written reason):
+
+- Next.js 15 App Router, React 19, TypeScript 5 strict with `noUncheckedIndexedAccess: true` and zero `any`.
+- Tailwind CSS v4 (`@tailwindcss/postcss`) with the custom anti-slop guardrail `scripts/check-antislop.mjs`.
+- Zod 3 for every external byte. Zod schemas live in `src/lib/schemas/` and every object is `.strict()`; types come from `z.infer`.
+- Native `fetch` plus Next cache tags for server state. `useState` / `useReducer` only for client state.
+- Hand-rolled service worker `public/sw.js`. Vitest for unit tests, Playwright for E2E.
+- npm only, lockfile preserved. Node `>=22` per `engines`, running Node v24.22.0.
+
+Data invariants:
+
+- **Never collapse "no data" into "no outages"** at any layer: schema, ingestion, cache, UI.
+- Every value from an external source passes a Zod parse before it reaches the UI. A parse failure is logged and dropped, never shown partially.
+- Manual overrides in Redis (`manual-outages`) are merged on top of the scraped snapshot and deduplicated by id.
+- Snapshot older than 36 hours is still served, with a warning. A dead scraper must not look like a quiet day.
+
+Security invariants (`next.config.ts` headers, verified on every route):
+
+- CSP: `default-src 'self'`, `connect-src 'self' https://www.mayniladwater.com.ph https://www.manilawater.com`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`.
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`.
+- Admin routes use timing-safe comparison of the submitted password against `ADMIN_PASSWORD`; API routes are rate limited (`@upstash/ratelimit`).
+- No `dangerouslySetInnerHTML` anywhere. Advisory prose renders as plain text.
+- Secrets never appear in source, logs, or these documents. `.env*` is gitignored; `.env.example` lists names only: `GEMINI_API_KEY`, `ADMIN_PASSWORD`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NEXT_PUBLIC_SITE_URL`, plus Vercel-injected `KV_REST_API_*` / `UPSTASH_REDIS_REST_*`.
+
+Determinism and hygiene:
+
+- Line endings: `.gitattributes` enforces `* text=auto eol=lf`; `core.autocrlf=false`, `core.eol=lf` are set locally. `*.bat`, `*.cmd`, `*.ps1` stay CRLF.
+- `.agents/**` and `.claude/**` are excluded in `tsconfig.json` (`exclude`), `eslint.config.mjs` (`ignores`), and `vitest.config.ts` (`test.exclude`). All earlier rules, strict flags and ignores are unchanged.
+- Unit tests run offline: injectable fetch and browser adapters, no Redis writes, no network.
+- Gate order matters: `npm run build` before `npx playwright test`, because the Playwright `webServer` serves the last `.next` artifact.
+- Never verify a regex or escape literal with `grep`. Read the file and log character codes.
+- No `.tmp-*` files left behind. Temporary probe scripts live in `$TEMP`, never in the repo.
+
+---
+
+## Section C — UI Styling System, Anti-Slop Rules & `/public/**` Manifest
+
+Styling:
+
+- Tailwind CSS v4 through `postcss.config.mjs` (`@tailwindcss/postcss`); global CSS is `src/app/globals.css`.
+- Status colours: active red-600, scheduled amber-600, restored emerald-700, cancelled zinc-500. No gradients.
+- Typography: system stack first, then Inter. Base 16px, never below 14px on mobile.
+- Layout: single column, max 640px mobile, 1024px desktop, usable at 320px width. Lucide icons only.
+- WCAG AA minimum contrast, AAA for status text.
+
+Anti-slop guardrail — `node scripts/check-antislop.mjs` (part of `npm run lint`):
+
+- Rules live in `scripts/antislop-rules.mjs`; the CLI accepts `--glass-cap=N`, `--json`, `--quiet`.
+- `DEFAULT_GLASS_CAP` caps backdrop-blur elements per file. Exceeding it is a violation.
+- Directory and path defaults (`DEFAULT_IGNORE_DIRS`, `DEFAULT_IGNORE_PATH_RE`) skip build output, vendored copies and test/spec files.
+- Current state: no violations in 79 files. A violation exits 1 and fails the build.
+- Google Modern Web Guidance baseline applies to every UI change in Passes 1 and 3.
+
+Existing `/public/**` files (complete list):
+
+```
+public/background.jpg
+public/data/barangays-lowres.geojson
+public/icon-192.png
+public/icon.svg
+public/logo.jpg
+public/manifest.json
+public/sw.js
+```
+
+Service worker `public/sw.js` caches the shell and the last successful dashboard response. The offline view shows cached data with a prominent last-updated time and an offline banner. No fake spinners.
+
+---
+
+## Section D — Schemas, Ingestion Contracts & Route Map
+
+### D.1 Schemas (`src/lib/schemas/`)
+
+| File | Export |
+|---|---|
+| `concessionaire.ts` | `ConcessionaireSchema` — `"maynilad" \| "manila-water"` |
+| `outage-status.ts` | `OutageStatusSchema` — `"scheduled" \| "active" \| "restored" \| "cancelled" \| "unknown"` |
+| `barangay.ts` | `BarangaySchema` — `{ name, city, province, psgcCode? }`; `ProvinceSchema` — Metro Manila, Rizal, Cavite, Laguna, Bulacan |
+| `affected-area.ts` | `AffectedAreaSchema` — `{ barangays[], streets?, notes? }` |
+| `outage.ts` | `OutageSchema` (strict) — `id, concessionaire, status, reason, startsAt, endsAt?, estimatedRestoration?, affectedAreas[], source{url,fetchedAt,raw?}, confidence, scheduled?, city?, barangays?`; `reason` rejects HTML tags and comments |
+| `tanker-schedule.ts` | `TankerScheduleSchema` |
+| `advisory.ts` | `AdvisorySchema` |
+| `confidence.ts` | `ConfidenceSchema` — `"official" \| "inferred"` |
+| `freshness.ts` | freshness helpers for the "last updated" display |
+| `index.ts` | re-exports all of the above |
+
+### D.2 Ingestion contracts
+
+Maynilad (`src/lib/ingestion/maynilad.ts`, 608 lines):
+
+- Base `https://www.mayniladwater.com.ph/wp-json/interruptions`; endpoints `emergency`, `scheduled`, `rotational`.
+- Plain `fetch(url, { signal })`, no custom headers. `GET` only.
+- The response is a JSON object whose value is a **string** containing an HTML table fragment.
+- Pipeline: fetch → `fetchJsonText` (rejects non-`application/json` and `!res.ok`) → `parseHtmlTable` → `parseMaynilad` → `rowToPartialOutage` (7 columns; 6 for rotational) → group by start/end/reason → `OutageSchema.parse`.
+- Pagination via `data-next` / `data-max` / `data-page`. Limits: `MAX_PAGES=10`, `THROTTLE_MS=1000`, `FETCH_TIMEOUT_MS=60000`, `OVERALL_TIMEOUT_MS=180000`.
+- Status mapping in `row-to-partial-outage.ts`: emergency → `active`, scheduled and rotational → `scheduled`. Confidence always `official`.
+- **Blocked today:** all three endpoints return Cloudflare 403 from this network (Section A.3).
+
+Manila Water (`src/lib/ingestion/manila-water.ts`):
+
+- Native scraper against an unadvertised AWS API. Parses compound barangay strings and strips noise phrases such as "Parts of" and "all its lateral streets".
+- Returns `{ outages }` and is called by `scripts/scrape.ts`.
+
+Supporting modules: `barangay-normalize.ts` (389-entry barangay dictionary plus city unification), `parse-html-table.ts`, `parse-maynilad.ts`, `row-to-partial-outage.ts`, `gemini.ts` and `gemini-schema.ts` (not imported by the live reader path), and `__fixtures__/outages.ts` for demo data.
+
+### D.3 Redis keys
+
+| Key | Written by | Contents |
+|---|---|---|
+| `last-known-good-outages` | `scripts/scrape.ts` | `{ outages: Outage[], timestamp: number }` |
+| `manual-outages` | `/api/admin` | `{ servedAt, rows: Outage[] }` (a raw array is also accepted) |
+| `historical-outages` | `archiveOutages` in `src/lib/cache/history.ts` | newest 1000 outages, deduplicated, sorted by `startsAt` |
+| `push-sub:*` | `/api/push/subscribe` | `{ subscription, favorites[] }`, read by the notify pass |
+
+Reader layer `src/lib/cache/outages.ts`:
+
+- `getCachedMayniladOutages` — `unstable_cache`, key `maynilad-outages`, revalidate 900 s, tag `maynilad`.
+- `getCachedGeminiSnapshot` — Redis read, key `gemini-outages-redis-v3`, revalidate 3600 s, merges manual overrides via `dedupById`, then `normalizeOutages`.
+- Errors: empty store → "No data available yet. The scraper is warming up."; unparseable snapshot → "Stored outage data could not be read."; Redis throw → "Database connection failed."; age over 36 h → `WARNING: Data is N hours old.`
+- `getCachedGeminiOutages` re-parses with `OutageSchema.array()` because the Next data cache returns Dates as strings.
+
+### D.4 Route map (19 routes in the last `next build`)
+
+| Route | Type |
+|---|---|
+| `/` | page (`src/app/(home)/page.tsx`) |
+| `/admin` | page, password protected |
+| `/barangay/[slug]` | page, generated from the barangay slug index |
+| `/city/[slug]` | page, generated per city |
+| `/cities` | page, city directory |
+| `/map` | page, Leaflet map |
+| `/privacy` | page |
+| `/api/outages` | route handler |
+| `/api/admin` | route handler, timing-safe password |
+| `/api/cron/warm` | route handler, cron secret |
+| `/api/push/subscribe` | route handler, VAPID |
+| `/robots.txt` | generated by `src/app/robots.ts` |
+| `/sitemap.xml` | generated by `src/app/sitemap.ts` |
+| `/opengraph-image` | generated image |
+| `/map/opengraph-image` | generated image |
+| `/privacy/opengraph-image` | generated image |
+| `/city/[slug]/opengraph-image` | generated image |
+| `/barangay/[slug]/opengraph-image` | generated image |
+| `/_not-found` | framework page |
+
+Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.tsx`.
+
+---
+
+## Section E — Pass 0-Adopt Checkpoint Snapshot & Pass 1 Entry Conditions
+
+Checkpoint at the end of Pass 0-Adopt:
+
+- HEAD: `4b83439` (`4b834390a743ac8dc7c36d0e3b8c2d90823ff7a4`), branch `main`, origin `https://github.com/LeafBolt8/tubigwatch.git`.
+- Baseline gates before any Pass 0-Adopt edit: typecheck 0, lint 0 (4 `no-console` warnings in `scripts/scrape.ts`), test 0 (188 Vitest + 34 `node --test`, 222 total), build 0.
+- Pass 0-Adopt changes: this file, `HANDOFF.md`, `STATUS.md`, `PRD.md`, `.gitattributes` (new), and ignore-only edits in `.gitignore`, `tsconfig.json`, `eslint.config.mjs`, `vitest.config.ts`. No application code, no `scripts/**`, no `tests/**`, no `package.json`, no lockfile.
+- Work is left uncommitted for Xavi's audit. Iniesta does not commit or push.
+- Passing evidence for Pass 0-Adopt lives in `STATUS.md`.
+
+Pass 1 entry conditions (all must be true before the first edit on `127.0.0.1:3001`):
+
+1. Xavi has audited and committed the Pass 0-Adopt tree.
+2. All five baseline gates are green on the committed HEAD.
+3. A failing test exists for the partial-source behaviour before `scripts/scrape.ts` or `src/lib/cache/outages.ts` changes.
+4. The status record shape is agreed with Xavi before it is written to Redis (key name, fields, TTL), because it becomes a stored contract.
+5. The dev server binds `127.0.0.1:3001` only, and is stopped with `http=000` proven before Pass 2 starts.

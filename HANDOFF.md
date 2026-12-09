@@ -1,0 +1,75 @@
+# HANDOFF.md — TubigWatch operational runbook for Iniesta
+
+Cold-start runbook for the executor. `STATUS.md` holds the scoreboard; `ARCHITECTHANDOFF.md` holds the architecture brain; `PRD.md` holds the requirements. This file holds how to work the machine.
+
+## 1. Environment
+
+| Item | Value |
+|---|---|
+| Repo | `C:\Projects\tubigwatch` (Git Bash: `/c/Projects/tubigwatch`) |
+| Shell | Git Bash on Windows 11 (POSIX syntax; forward slashes in paths) |
+| Node | `v24.22.0` (`engines.node >=22`) |
+| npm | `11.19.1` (the only package manager; lockfile preserved) |
+| Git | `2.56.0.windows.2`, branch `main`, origin `https://github.com/LeafBolt8/tubigwatch.git` |
+| Line endings | LF. `.gitattributes` sets `* text=auto eol=lf`; local `core.autocrlf=false`, `core.eol=lf` |
+| Gates | `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` (plus `npm run e2e` for UI work) |
+| Dev server | `npm run dev`, bound to `127.0.0.1` on the pass port only |
+
+## 2. Windows 11 hygiene rules
+
+- Bind dev servers to `127.0.0.1`, never `0.0.0.0`.
+- Use lower-case paths under `/public/**`; Next serves them case-sensitively in CI on Linux.
+- Use `shell: false` for any spawned process. No shell interpolation of scraped text.
+- Clean temporary files (`.tmp-*`) before reporting. Probe scripts go in `$TEMP`, never in the repo.
+- Never read, print or commit `.env` or `.env.local`. Quote names from `.env.example` only.
+- Write scripts longer than a few lines to a file and run the file. No long `-c` one-liners, no heredocs.
+- Run PowerShell from a `.ps1` file with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`.
+- Git Bash rewrites arguments that start with `/`; use `MSYS2_ARG_CONV_EXCL='*'` for native switches.
+- Do not run `git push`, `reset`, or deploy commands unless the task says so. Never discard changes you did not make.
+
+## 3. Compact output discipline
+
+- Final response under about 120 lines, high signal.
+- No full file dumps unless asked.
+- Collapse identical repeated lines to one line plus `[repeated N times]`.
+- Exit codes, error text, test counts, skill names, and touched paths stay verbatim.
+- No legacy `TELEMETRY PAYLOAD FOR DEEPSEEK` block. Close with the compact summary block only.
+
+## 4. Dev port discipline
+
+One pass, one port. Stop the server before the next pass starts.
+
+| Pass | Port | Command | Teardown proof |
+|---|---|---|---|
+| 1 | 3001 | `npm run dev -- --port 3001` | `curl -s -o /dev/null -w "http=%{http_code}\n" http://127.0.0.1:3001` → `http=000` |
+| 2 | 3002 | `npm run dev -- --port 3002` | same check on `3002` |
+| 3 | 3003 | `npm run dev -- --port 3003` | same check on `3003` |
+
+`http=000` with curl exit 7 means nothing is listening. Any other code means the server is still up.
+
+## 5. 2-Strike Rule
+
+Two consecutive failures of the same command means HALT:
+
+1. Print the exact command.
+2. Print the exit code.
+3. Print verbatim stdout and stderr.
+4. List the files touched on disk.
+
+Then stop and wait for Xavi. Do not try a third variation.
+
+## 6. Pass log
+
+| Date | Pass | Port | Result |
+|---|---|---|---|
+| 2026-12-09 | 0-Scout | none | Repo reconnaissance done. Stack and folder layout confirmed. |
+| 2026-12-09 | 0-Clone-Verify Part 1 | none | `pwd` correct, HEAD `4b83439`, LF config set, `npm ci` exit 0 (281 packages, 12 advisories). All four gates green: typecheck 0, lint 0 (4 `no-console` warnings in `scripts/scrape.ts`), test 0 (222 tests), build 0 (15/15 static pages). Ports 3000 and 3001 closed. |
+| 2026-12-09 | 0-Clone-Verify Part 2 | none | Probed the three Maynilad WP REST endpoints: all HTTP 403 with the Cloudflare "Just a moment..." page (`cf-ray ...-MNL`). A browser User-Agent retry also returned 403. Verbatim source capture of the ingestion and cache modules, plus the three repo docs. Tree left clean. |
+| 2026-12-09 | 0-Adopt | none | Curated skill bundle installed (101 skills in each of `.agents/skills` and `.claude/skills`), ignore and attributes hygiene added, four memory files written, gates re-run. No application code touched. Changes left uncommitted for Xavi's audit. |
+
+## 7. What the next executor must know first
+
+- The open production defect is a partial-source failure: Maynilad returns 403, `scripts/scrape.ts` saves a Manila-Water-only snapshot because the save guard only checks the merged total, and the old Maynilad rows are lost. See `ARCHITECTHANDOFF.md` Section A.3.
+- The Maynilad-only reader `getCachedMayniladOutages` still calls the live endpoint. It will throw on 403, and the caller must treat that as "no data", never as "no outages".
+- `.agents/**` and `.claude/**` are gitignored and excluded from TypeScript, ESLint and Vitest. Do not add them back into any include path.
+- Do not commit until Xavi audits the Pass 0-Adopt tree.
