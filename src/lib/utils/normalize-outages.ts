@@ -135,11 +135,15 @@ export function normalizeOutages(outages: Outage[]): Outage[] {
       }
     }
 
-    // Explode into multiple outage objects, one per city.
+    // Explode into multiple outage objects, one per city. The city suffix is added only once, so
+    // normalizing an already-normalized set is idempotent (`x-quezon-city`, not `x-quezon-city-quezon-city`).
     for (const [city, barangays] of Object.entries(barangaysByCity)) {
+      const citySlug = city.replace(/\s+/g, '-').toLowerCase();
+      const id = outage.id.endsWith(`-${citySlug}`) ? outage.id : `${outage.id}-${citySlug}`;
+
       result.push({
         ...outage,
-        id: `${outage.id}-${city.replace(/\s+/g, '-').toLowerCase()}`,
+        id,
         city,
         affectedAreas: [{ barangays }],
       });

@@ -14,6 +14,7 @@ Cold-start runbook for the executor. `STATUS.md` holds the scoreboard; `ARCHITEC
 | Line endings | LF. `.gitattributes` sets `* text=auto eol=lf`; local `core.autocrlf=false`, `core.eol=lf` |
 | Gates | `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` (plus `npm run e2e` for UI work) |
 | Dev server | `npm run dev`, bound to `127.0.0.1` on the pass port only |
+| Skills path | `C:\Projects\tubigwatch\.claude\skills` (Git Bash: `/c/Projects/tubigwatch/.claude/skills`); read `<skill-name>/SKILL.md`. `.agents/skills` mirrors it |
 
 ## 2. Windows 11 hygiene rules
 
@@ -65,11 +66,14 @@ Then stop and wait for Xavi. Do not try a third variation.
 | 2026-12-09 | 0-Scout | none | Repo reconnaissance done. Stack and folder layout confirmed. |
 | 2026-12-09 | 0-Clone-Verify Part 1 | none | `pwd` correct, HEAD `4b83439`, LF config set, `npm ci` exit 0 (281 packages, 12 advisories). All four gates green: typecheck 0, lint 0 (4 `no-console` warnings in `scripts/scrape.ts`), test 0 (222 tests), build 0 (15/15 static pages). Ports 3000 and 3001 closed. |
 | 2026-12-09 | 0-Clone-Verify Part 2 | none | Probed the three Maynilad WP REST endpoints: all HTTP 403 with the Cloudflare "Just a moment..." page (`cf-ray ...-MNL`). A browser User-Agent retry also returned 403. Verbatim source capture of the ingestion and cache modules, plus the three repo docs. Tree left clean. |
-| 2026-12-09 | 0-Adopt | none | Curated skill bundle installed (101 skills in each of `.agents/skills` and `.claude/skills`), ignore and attributes hygiene added, four memory files written, gates re-run. No application code touched. Changes left uncommitted for Xavi's audit. |
+| 2026-12-09 | 0-Adopt | none | Curated skill bundle installed (101 skills in each of `.agents/skills` and `.claude/skills`), ignore and attributes hygiene added, four memory files written, gates re-run. No application code touched. Committed as anchor `2c7ffb7`. |
+| 2026-12-09 | 1 | 3001 | Sources: `normalizeOutages` is idempotent; `mergeSnapshot` carries forward a blocked source's fresh rows and reports per-source health; `/api/outages` untouched; source-health banner added. Gates green, live `http=200` on `/?source=fixtures`, ports torn down to `http=000`. |
 
 ## 7. What the next executor must know first
 
 - The open production defect is a partial-source failure: Maynilad returns 403, `scripts/scrape.ts` saves a Manila-Water-only snapshot because the save guard only checks the merged total, and the old Maynilad rows are lost. See `ARCHITECTHANDOFF.md` Section A.3.
 - The Maynilad-only reader `getCachedMayniladOutages` still calls the live endpoint. It will throw on 403, and the caller must treat that as "no data", never as "no outages".
 - `.agents/**` and `.claude/**` are gitignored and excluded from TypeScript, ESLint and Vitest. Do not add them back into any include path.
-- Do not commit until Xavi audits the Pass 0-Adopt tree.
+- `vitest.config.ts` sets `oxc: { jsx: { runtime: 'automatic' } }`. Vitest 5 (Vite 8) ignores tsconfig `jsx: preserve`, so a test that renders a `.tsx` component fails without it. Do not remove that line.
+- `npm test` also runs the anti-slop guardrail's own suite; a broken guardrail fails CI. `.agents` and `.claude` are in the walker's ignore set, so the file count stays around 83.
+- Do not commit until Xavi audits the tree. Commits stay local; never `git push`.

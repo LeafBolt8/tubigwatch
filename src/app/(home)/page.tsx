@@ -1,6 +1,7 @@
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 import type { Outage } from '@/lib/schemas/outage';
+import type { SourceHealthMap } from '@/lib/schemas/source-health';
 
 import Link from 'next/link';
 
@@ -19,6 +20,7 @@ type PageData = {
   freshness: 'fresh' | 'stale' | 'unavailable';
   sourceErrors: Array<string>;
   truncated: boolean;
+  sourceStatus?: SourceHealthMap;
 };
 
 
@@ -63,10 +65,11 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       freshness: sourceErrors.length > 0 ? 'stale' : 'fresh',
       sourceErrors,
       truncated: false,
+      sourceStatus: gemini.sourceStatus,
     };
   }
 
-  const { outages, freshness, sourceErrors } = pageData;
+  const { outages, freshness, sourceErrors, sourceStatus } = pageData;
 
   const mayniladError = sourceErrors.find(
     (e) =>
@@ -94,7 +97,12 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       )}
 
       <Suspense fallback={<p>Loading...</p>}>
-        <Dashboard outages={outages} sourceErrors={sourceErrors} sourceLabel={sourceLabel} />
+        <Dashboard
+          outages={outages}
+          sourceErrors={sourceErrors}
+          sourceLabel={sourceLabel}
+          sourceStatus={sourceStatus}
+        />
       </Suspense>
 
       <footer className="mt-10 border-t border-slate-200 pt-6 text-sm text-zinc-500 text-center">

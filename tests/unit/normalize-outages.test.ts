@@ -458,6 +458,61 @@ describe('normalizeOutages', () => {
   });
 });
 
+describe('normalizeOutages idempotency', () => {
+  const NOW = new Date('2026-10-15T12:00:00Z');
+
+  function makeRow(id: string, barangays: Array<{ name: string; city: string }>): Outage {
+    return {
+      id,
+      concessionaire: 'manila-water',
+      status: 'active',
+      reason: 'Water Service Interruption',
+      startsAt: new Date('2026-10-15T06:00:00Z'),
+      endsAt: new Date('2026-10-15T18:00:00Z'),
+      affectedAreas: [
+        {
+          barangays: barangays.map((b) => ({
+            name: b.name,
+            city: b.city,
+            province: 'Metro Manila' as const,
+          })),
+          streets: [],
+          notes: '',
+        },
+      ],
+      source: { url: 'https://example.com/advisories', fetchedAt: NOW },
+      confidence: 'official' as const,
+    };
+  }
+
+  it('does not append the city slug to an id that already carries it', () => {
+    const once = normalizeOutages([
+      makeRow('stable-1', [{ name: 'Barangay Not In Map', city: 'Quezon City' }]),
+    ]);
+    const twice = normalizeOutages(once);
+
+    expect(once[0]?.id).toBe('stable-1-quezon-city');
+    expect(twice[0]?.id).toBe('stable-1-quezon-city');
+    expect(twice).toEqual(once);
+  });
+
+  it('returns identical rows and areas when a normalized set is normalized again', () => {
+    const input = [
+      makeRow('stable-2', [
+        { name: 'Almanza Uno; Brgy. Sucat', city: 'Las Pinas City' },
+        { name: 'San Antonio', city: 'Pasig' },
+      ]),
+      makeRow('stable-3', [{ name: 'SomeUnknownBrgy', city: 'Pasig & Taguig City' }]),
+    ];
+
+    const once = normalizeOutages(input);
+    const twice = normalizeOutages(once);
+
+    expect(twice).toEqual(once);
+    expect(twice.map((o) => o.id)).toEqual(once.map((o) => o.id));
+  });
+});
+
 describe('compound city labels', () => {
   const NOW = new Date('2026-10-15T12:00:00Z');
 

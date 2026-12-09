@@ -7,6 +7,7 @@ import { readManualOutages } from './manual-outages';
 import { dedupById } from '@/lib/utils/dedup';
 import { normalizeOutages } from '@/lib/utils/normalize-outages';
 import { OutageSchema, type Outage } from '@/lib/schemas/outage';
+import { SourceHealthMapSchema, type SourceHealthMap } from '@/lib/schemas/source-health';
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '',
@@ -59,21 +60,36 @@ export type GeminiCachedOutagesResult = {
   outages: Outage[];
   errors: string[];
   fetchedAt: number;
+  /**
+   * Per-concessionaire health from the scraper. Absent on legacy snapshots written before the
+   * scraper stored it, and dropped (not fatal) when the stored shape does not parse.
+   */
+  sourceStatus?: SourceHealthMap;
 };
 
 const getCachedGeminiSnapshot = unstable_cache(
   async (): Promise<GeminiCachedOutagesResult> => {
     try {
-      const data = await redis.get<{ outages: Outage[]; timestamp: number }>(
-        'last-known-good-outages',
-      );
+      const data = await redis.get<{
+        outages: Outage[];
+        timestamp: number;
+        sourceStatus?: unknown;
+      }>('last-known-good-outages');
       const manualOutages = await readManualOutages();
+
+      // Optional by design: a legacy snapshot has no sourceStatus, and a malformed one is ignored
+      // rather than failing a read the dashboard can otherwise serve.
+      const parsedStatus = data?.sourceStatus
+        ? SourceHealthMapSchema.safeParse(data.sourceStatus)
+        : null;
+      const sourceStatus = parsedStatus?.success ? parsedStatus.data : undefined;
 
       if (!data || !data.outages || data.outages.length === 0) {
         return {
           outages: manualOutages,
           errors: ['No data available yet. The scraper is warming up.'],
           fetchedAt: Date.now(),
+          sourceStatus,
         };
       }
 
@@ -93,6 +109,7 @@ const getCachedGeminiSnapshot = unstable_cache(
           outages: manualOutages,
           errors: ['Stored outage data could not be read.'],
           fetchedAt: Date.now(),
+          sourceStatus,
         };
       }
 
@@ -101,7 +118,7 @@ const getCachedGeminiSnapshot = unstable_cache(
           ? dedupById<Outage>([...snapshot.data, ...manualOutages])
           : snapshot.data;
 
-      return { outages: normalizeOutages(merged), errors, fetchedAt: data.timestamp };
+      return { outages: normalizeOutages(merged), errors, fetchedAt: data.timestamp, sourceStatus };
     } catch (error) {
       console.error('Failed to read from Redis:', error);
       return { outages: [], errors: ['Database connection failed.'], fetchedAt: Date.now() };

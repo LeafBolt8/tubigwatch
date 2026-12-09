@@ -2,9 +2,10 @@ import { Redis } from '@upstash/redis';
 import webpush from 'web-push';
 
 import { archiveOutages } from '../src/lib/cache/history';
+import { mergeSnapshot } from '../src/lib/ingestion/merge-snapshot';
+import type { PreviousSnapshot, SourceInput } from '../src/lib/ingestion/merge-snapshot';
 import { fetchMayniladOutages } from '../src/lib/ingestion/maynilad';
 import { fetchManilaWaterOutages } from '../src/lib/ingestion/manila-water';
-import { normalizeOutages } from '../src/lib/utils/normalize-outages';
 import { cleanBarangayName } from '../src/lib/utils/barangay-name';
 import type { Outage } from '../src/lib/schemas/outage';
 
@@ -26,7 +27,7 @@ type PushSubscriptionRecord = {
   favorites: Favorite[];
 };
 
-type StoredSnapshot = { outages: Outage[]; timestamp: number };
+type StoredSnapshot = PreviousSnapshot;
 
 /** Returns the display location that matched, or null when this outage is outside the pins. */
 function matchOutage(outage: Outage, favorites: Favorite[]): string | null {
@@ -138,57 +139,84 @@ async function notifyNewOutages(newOutages: Outage[]): Promise<void> {
 }
 
 async function main() {
-  console.log('Starting GitHub Action scrape...');
+  console.warn('Starting GitHub Action scrape...');
 
-  let mayniladOutages: Outage[] = [];
+  const nowMs = Date.now();
+
+  // Each source is fetched and assessed on its own. A source error is data for the merger, not a
+  // reason to drop the source's last confirmed rows (see merge-snapshot.ts).
+  let mayniladInput: SourceInput;
   try {
     const res = await fetchMayniladOutages({ timeoutMs: 500000 }); // Allow 8 minutes
-    mayniladOutages = res.outages;
-    console.log(`Maynilad: ${mayniladOutages.length} outages`);
+    mayniladInput = {
+      outages: res.outages,
+      sourceErrors: res.sourceErrors,
+      truncated: res.truncated,
+    };
   } catch (e) {
-    console.error('Maynilad scrape failed', e);
+    mayniladInput = {
+      outages: [],
+      sourceErrors: [e instanceof Error ? e.message : String(e)],
+      failed: true,
+    };
   }
 
-  let manilaWaterOutages: Outage[] = [];
+  let manilaWaterInput: SourceInput;
   try {
     const res = await fetchManilaWaterOutages();
-    manilaWaterOutages = res.outages;
-    console.log(`Manila Water: ${manilaWaterOutages.length} outages`);
+    manilaWaterInput = { outages: res.outages, sourceErrors: res.sourceErrors };
   } catch (e) {
-    console.error('Manila Water scrape failed', e);
+    manilaWaterInput = {
+      outages: [],
+      sourceErrors: [e instanceof Error ? e.message : String(e)],
+      failed: true,
+    };
   }
-
-  const merged = [...mayniladOutages, ...manilaWaterOutages];
-  const normalized = normalizeOutages(merged);
 
   // Diff against the snapshot we are about to replace. A missing previous snapshot means this is
   // the first observation, not a page of new outages, so subscriptions stay quiet on a cold start.
-  let newOutages: Outage[] = [];
+  let previousSnapshot: StoredSnapshot | null = null;
   try {
-    const previous = await redis.get<StoredSnapshot>('last-known-good-outages');
-    if (previous && Array.isArray(previous.outages) && previous.outages.length > 0) {
-      const previousIds = new Set(previous.outages.map((outage) => outage.id));
-      newOutages = normalized.filter((outage) => !previousIds.has(outage.id));
-    }
+    previousSnapshot = await redis.get<StoredSnapshot>('last-known-good-outages');
   } catch (error) {
     console.error('Could not read the previous snapshot for push matching.', error);
   }
 
-  if (normalized.length > 0) {
+  const result = mergeSnapshot({
+    maynilad: mayniladInput,
+    manilaWater: manilaWaterInput,
+    previousSnapshot,
+    nowMs,
+  });
+
+  for (const [source, health] of Object.entries(result.sourceStatus)) {
+    const detail = [
+      `${health.outageCount} outage(s)`,
+      health.truncated ? 'truncated' : null,
+      health.preservedStale ? 'carried forward from the last good snapshot' : null,
+      health.error ?? null,
+    ]
+      .filter(Boolean)
+      .join('; ');
+    console.warn(`${source}: ${health.status} — ${detail}`);
+  }
+
+  if (result.shouldWrite) {
     await redis.set('last-known-good-outages', {
-      outages: normalized,
-      timestamp: Date.now(),
+      outages: result.outages,
+      timestamp: nowMs,
+      sourceStatus: result.sourceStatus,
     });
-    console.log(`SUCCESS: Saved ${normalized.length} outages to Redis.`);
-    await archiveOutages(merged);
+    console.warn(`SUCCESS: Saved ${result.outages.length} outages to Redis.`);
+    await archiveOutages(result.mergedRaw);
 
     try {
-      await notifyNewOutages(newOutages);
+      await notifyNewOutages(result.newOutages);
     } catch (error) {
       console.error('Push notification pass failed; the snapshot was still saved.', error);
     }
   } else {
-    console.error('FAILED: No outages found. Cache not updated.');
+    console.error('FAILED: Every source failed and nothing could be carried forward. Cache not updated.');
     process.exit(1);
   }
 }

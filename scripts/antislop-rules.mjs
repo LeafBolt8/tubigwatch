@@ -28,6 +28,8 @@ export const DEFAULT_IGNORE_DIRS = new Set([
   'node_modules', '.git', '.next', '.nuxt', '.svelte-kit', '.astro', '.output',
   'dist', 'build', 'out', 'coverage', '.vercel', '.turbo', '.cache',
   '.ai-sources', '.freebuff', 'vendor', '__tests__', '__mocks__', '__snapshots__',
+  // Installed third-party skill bundles (see .gitignore); not our UI.
+  '.agents', '.claude',
 ]);
 
 // Test fixtures deliberately contain violating snippets, so the guardrail

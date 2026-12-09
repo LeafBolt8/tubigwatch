@@ -1,12 +1,14 @@
 'use client';
 
 import type { Outage } from '@/lib/schemas/outage';
+import type { SourceHealthMap } from '@/lib/schemas/source-health';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Info, Map as MapIcon, MapPin, Pin, Search, X } from 'lucide-react';
 
 import EnablePush from '@/components/enable-push';
 import OutageCard, { useOutageFavorites } from '@/components/outage-card';
+import SourceHealthBanner from '@/components/source-health-banner';
 import Link from 'next/link';
 import { getClosestCity } from '@/lib/utils/geo';
 import { cleanBarangayName } from '@/lib/utils/barangay-name';
@@ -66,9 +68,15 @@ type DashboardProps = {
   outages: Outage[];
   sourceErrors: Array<string>;
   sourceLabel?: string;
+  sourceStatus?: SourceHealthMap;
 };
 
-export default function Dashboard({ outages, sourceErrors, sourceLabel }: DashboardProps) {
+export default function Dashboard({
+  outages,
+  sourceErrors,
+  sourceLabel,
+  sourceStatus,
+}: DashboardProps) {
   const currentTime = new Date();
   const [now, setNow] = useState(currentTime);
   const searchParams = useSearchParams();
@@ -347,6 +355,8 @@ export default function Dashboard({ outages, sourceErrors, sourceLabel }: Dashbo
           You are currently offline. Showing cached data from {now.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}.
         </div>
       )}
+
+      <SourceHealthBanner sourceStatus={sourceStatus} />
 
       <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8 mb-8 flex flex-col gap-6">
         <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 xl:flex-row xl:items-start">

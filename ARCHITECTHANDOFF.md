@@ -92,6 +92,8 @@ Pass 3:
 
 ### A.5 Verified skill inventory
 
+**Primary skills path for every session:** `C:\Projects\tubigwatch\.claude\skills` (Git Bash: `/c/Projects/tubigwatch/.claude/skills`). Load a skill by reading `<skill-name>/SKILL.md` from that folder. `.agents/skills` is a byte-identical mirror.
+
 Installed with `npx skills@latest ... -a claude-code -y --copy` from `C:\Projects\tubigwatch`, then mirrored to the `.agents/` agent directory with `npx skills@latest install --agent codex --yes --copy` (both lists are byte-identical, 101 folders each).
 
 Both trees are gitignored (`.agents/`, `.claude/`, `skills-lock.json`) and excluded from TypeScript, ESLint and Vitest.
@@ -280,7 +282,30 @@ Reader layer `src/lib/cache/outages.ts`:
 - Errors: empty store → "No data available yet. The scraper is warming up."; unparseable snapshot → "Stored outage data could not be read."; Redis throw → "Database connection failed."; age over 36 h → `WARNING: Data is N hours old.`
 - `getCachedGeminiOutages` re-parses with `OutageSchema.array()` because the Next data cache returns Dates as strings.
 
-### D.4 Route map (19 routes in the last `next build`)
+### D.4 Source-health contract (Pass 1)
+
+`src/lib/schemas/source-health.ts` owns the optional `sourceStatus` block stored beside the snapshot:
+
+- `MAX_CARRY_FORWARD_MS = 36 * 60 * 60 * 1000` and `MAX_SOURCE_ERROR_LENGTH = 240`; `sanitizeSourceError()` keeps stored errors short and markup-free.
+- `ConcessionaireHealthStateSchema` — `'ok' | 'degraded' | 'unavailable'`.
+- `ConcessionaireHealthSchema` (strict) — `{ status, outageCount, lastSuccessAt: number | null, lastAttemptAt: number, error?, truncated?, preservedStale? }`.
+- `SourceHealthMapSchema` (strict) — `{ maynilad, manila_water }`. The snapshot key uses `manila_water`; the outage field still uses `'manila-water'`.
+
+`last-known-good-outages` is now `{ outages, timestamp, sourceStatus? }`. A legacy snapshot without `sourceStatus` still reads: the cache validates with `SourceHealthMapSchema.safeParse` and leaves the field `undefined` when it is missing or malformed.
+
+`src/lib/ingestion/merge-snapshot.ts` is pure and deterministic (`nowMs` is a parameter, no clock, no network, no Redis):
+
+- A source failed when `failed === true`, or when it returned no rows together with at least one `sourceError`.
+- Failed + previous rows inside the 36 h window -> carry those rows, `status: 'degraded'`, `preservedStale: true`.
+- Failed + nothing recent -> 0 rows, `status: 'unavailable'`.
+- Clean success -> `status: 'ok'`, even with 0 rows; a quiet day is not an outage.
+- Success with rows plus errors or `truncated` -> `status: 'degraded'`, `truncated: true`.
+- `shouldWrite` is false only when both sources failed and nothing was carried forward, so Redis is never overwritten with an empty snapshot.
+- `newOutages` excludes carried-forward rows, so a stale row cannot re-fire a push.
+
+UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when a source is degraded or unavailable, and nothing when both are `ok` or no health map is stored. Times are formatted in `Asia/Manila` with an explicit timezone.
+
+### D.5 Route map (19 routes in the last `next build`)
 
 | Route | Type |
 |---|---|
@@ -318,10 +343,18 @@ Checkpoint at the end of Pass 0-Adopt:
 - Work is left uncommitted for Xavi's audit. Iniesta does not commit or push.
 - Passing evidence for Pass 0-Adopt lives in `STATUS.md`.
 
-Pass 1 entry conditions (all must be true before the first edit on `127.0.0.1:3001`):
+Pass 1 completion snapshot (2026-12-09):
 
-1. Xavi has audited and committed the Pass 0-Adopt tree.
-2. All five baseline gates are green on the committed HEAD.
-3. A failing test exists for the partial-source behaviour before `scripts/scrape.ts` or `src/lib/cache/outages.ts` changes.
-4. The status record shape is agreed with Xavi before it is written to Redis (key name, fields, TTL), because it becomes a stored contract.
-5. The dev server binds `127.0.0.1:3001` only, and is stopped with `http=000` proven before Pass 2 starts.
+- Anchor commit `2c7ffb7` (`chore(adopt): lock memory docs, LF attributes, and skill ignore rules`), Pass 1 commit recorded in `STATUS.md`.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 83 files, 0 violations), test 0 (205 Vitest in 22 files + 35 `node --test`), build 0 (15/15 static pages, 19 routes).
+- Live check: `npx next start -H 127.0.0.1 -p 3001` answered `http=200` on `/?source=fixtures` with CSP, `X-Content-Type-Options: nosniff` and `Cross-Origin-Opener-Policy: same-origin` present; both ports then proven `http=000`.
+- Fixed: `normalizeOutages` id doubles the city slug; the scraper no longer drops a blocked source's last confirmed rows; per-source health is stored and shown.
+- Deviations worth knowing: `vitest.config.ts` gained `oxc: { jsx: { runtime: 'automatic' } }` because Vitest 5 / Vite 8 does not transform `jsx: preserve` from tsconfig, and the banner test must render a `.tsx` component. No dependency was added. The banner itself was not seen in a browser in fixtures mode, because fixtures mode stores no health map; the four states are covered by unit tests.
+
+Pass 2 entry conditions (all must be true before the first edit on `127.0.0.1:3002`):
+
+1. Xavi has audited and committed the Pass 1 tree.
+2. All four deterministic gates are green on the committed HEAD.
+3. The Maynilad adapter keeps the same `SourceInput` contract (`outages`, `sourceErrors`, `truncated`, `failed`), so `mergeSnapshot` needs no change to accept a new transport.
+4. Unit tests for the new adapter run offline: a recorded response, no network, no Redis write.
+5. The dev server binds `127.0.0.1:3002` only, and is stopped with `http=000` proven before Pass 3 starts.

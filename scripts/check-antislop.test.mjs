@@ -115,6 +115,25 @@ test('skips raw third-party captures by path, not by file extension', () => {
   });
 });
 
+test('ignores installed skill bundles under .agents and .claude', () => {
+  withTempDir((dir) => {
+    const gradient = '.x{background:linear-gradient(90deg, #8b5cf6, #3b82f6);}\n';
+    mkdirSync(join(dir, '.agents', 'skills', 'demo'), { recursive: true });
+    writeFileSync(join(dir, '.agents', 'skills', 'demo', 'demo.css'), gradient);
+    mkdirSync(join(dir, '.claude', 'skills', 'demo'), { recursive: true });
+    writeFileSync(join(dir, '.claude', 'skills', 'demo', 'Demo.tsx'), '<button>Save</button>\n');
+
+    // Same bytes, same extensions, outside the skill bundles: still flagged.
+    writeFileSync(join(dir, 'hero.css'), gradient);
+
+    const result = runCli([dir, '--json']);
+    assert.equal(result.status, 1);
+    const flagged = Object.keys(JSON.parse(result.stdout).findings);
+    assert.equal(flagged.length, 1);
+    assert.ok(flagged[0].endsWith('hero.css'), `expected only hero.css, got ${flagged.join(', ')}`);
+  });
+});
+
 test('honours --glass-cap', () => {
   withTempDir((dir) => {
     writeFileSync(join(dir, 'a.css'), '.a{backdrop-filter:blur(1px)}\n.b{backdrop-filter:blur(1px)}\n');
