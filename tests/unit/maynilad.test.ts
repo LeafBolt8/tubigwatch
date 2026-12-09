@@ -522,4 +522,197 @@ describe('fetchMayniladOutages (mocked)', () => {
     expect(result.freshness).toBe('unavailable');
     expect(result.sourceErrors.length).toBeGreaterThan(0);
   });
+
+  test('a 200 JSON answer never opens the browser fallback', async () => {
+    const fragment = `<table class="advisory-table"><thead><tr><th>City</th><th>Barangay</th><th>Specific Area</th><th>From</th><th>To</th><th>Time</th><th>Reason</th></tr></thead><tbody>
+<tr><td>Quezon City</td><td>Brgy. A</td><td>at Place A</td><td>October 15, 2026</td><td>October 16, 2026</td><td>11:00 PM to 6:00 AM</td><td>Repair X</td></tr>
+</tbody></table>`;
+
+    globalThis.fetch = mockMayniladFetch(fragment);
+    const browserFactory = vi.fn();
+    const result = await fetchMayniladOutages({ browserFactory });
+
+    expect(browserFactory).not.toHaveBeenCalled();
+    expect(result.freshness).toBe('fresh');
+    expect(result.sourceErrors).toEqual([]);
+    expect(result.outages).toHaveLength(1);
+  });
+});
+
+// ---------- Cloudflare WAF fallback (dual transport) ----------
+
+const CF_CHALLENGE_HTML =
+  '<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title>' +
+  '<meta http-equiv="X-Cf-Mitigated" content="challenge"></head>' +
+  '<body><div id="challenge-platform">cf-mitigated</div></body></html>';
+
+function wafResponse(status = 403): Response {
+  return new Response(CF_CHALLENGE_HTML, {
+    status,
+    headers: { 'content-type': 'text/html; charset=UTF-8' },
+  });
+}
+
+const TABLE_HEADER =
+  '<thead><tr><th>City</th><th>Barangay</th><th>Specific Area</th><th>From</th>' +
+  '<th>To</th><th>Time</th><th>Reason</th></tr></thead>';
+
+function tableRow(barangay: string, reason: string): string {
+  return (
+    `<tr><td>Quezon City</td><td>Brgy. ${barangay}</td><td>at ${barangay}</td>` +
+    '<td>October 15, 2026</td><td>October 16, 2026</td>' +
+    `<td>11:00 PM to 6:00 AM</td><td>${reason}</td></tr>`
+  );
+}
+
+const EMERGENCY_PAGE_ONE =
+  '<div id="emergency_sched" class="table-container" data-page="1" data-max="3" data-next="111">' +
+  `<table class="advisory-table">${TABLE_HEADER}<tbody>${tableRow('One', 'Repair One')}</tbody></table></div>`;
+
+/**
+ * A fake browser session. No real Chromium is launched: the session answers from memory, exactly
+ * like the page-context fetch does, so the unit test stays offline and deterministic.
+ */
+function fakeBrowserSession() {
+  const calls: string[] = [];
+  const close = vi.fn(async () => {});
+  return {
+    calls,
+    close,
+    session: {
+      fetchJsonText: async (url: string): Promise<string> => {
+        calls.push(url);
+        if (url.endsWith('/emergency')) return JSON.stringify(EMERGENCY_PAGE_ONE);
+        if (url.includes('/emergency?id=111')) {
+          return JSON.stringify({ next: 222, html: tableRow('Two', 'Repair Two') });
+        }
+        if (url.includes('/emergency?id=222')) {
+          return JSON.stringify({ next: '', html: tableRow('Three', 'Repair Three') });
+        }
+        if (url.endsWith('/scheduled')) {
+          return JSON.stringify(
+            `<table class="advisory-table">${TABLE_HEADER}<tbody>${tableRow('Four', 'Repair Four')}</tbody></table>`,
+          );
+        }
+        return rotationalRaw;
+      },
+      close,
+    },
+  };
+}
+
+describe('fetchMayniladOutages Cloudflare fallback', () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test('403 challenge opens ONE browser session and every request goes through it', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(wafResponse(403)));
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+    const fake = fakeBrowserSession();
+    const browserFactory = vi.fn(async () => fake.session);
+
+    const result = await fetchMayniladOutages({ browserFactory });
+
+    // Cloudflare is solved at most once per run.
+    expect(browserFactory).toHaveBeenCalledTimes(1);
+    // The blocked plain fetch was tried once; the rest of the run used the session.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fake.calls.filter((u) => u.includes('/emergency'))).toEqual([
+      expect.stringContaining('/emergency'),
+      expect.stringContaining('/emergency?id=111'),
+      expect.stringContaining('/emergency?id=222'),
+    ]);
+    expect(fake.calls.some((u) => u.endsWith('/scheduled'))).toBe(true);
+    expect(fake.calls.some((u) => u.endsWith('/rotational'))).toBe(true);
+    expect(fake.close).toHaveBeenCalledTimes(1);
+
+    expect(result.sourceErrors).toEqual([]);
+    expect(result.freshness).toBe('fresh');
+    expect(result.outages.map((o) => o.reason).sort()).toEqual([
+      'Repair Four',
+      'Repair One',
+      'Repair Three',
+      'Repair Two',
+    ]);
+    expect(result.outages.every((o) => OutageSchema.safeParse(o).success)).toBe(true);
+    expect(result.endpoints.map((e) => e.stoppedReason)).toEqual([
+      'data-max-reached',
+      'data-max-reached',
+      'data-max-reached',
+    ]);
+    expect(result.truncated).toBe(false);
+  }, 20_000);
+
+  test('503 also triggers the browser fallback', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(wafResponse(503)));
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    const fake = fakeBrowserSession();
+    const browserFactory = vi.fn(async () => fake.session);
+
+    const result = await fetchMayniladOutages({ browserFactory });
+
+    expect(browserFactory).toHaveBeenCalledTimes(1);
+    expect(result.freshness).toBe('fresh');
+    expect(fake.close).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  test('an HTML challenge served with 200 also triggers the fallback', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(CF_CHALLENGE_HTML, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=UTF-8' },
+        }),
+      ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    const fake = fakeBrowserSession();
+    const browserFactory = vi.fn(async () => fake.session);
+
+    const result = await fetchMayniladOutages({ browserFactory });
+
+    expect(browserFactory).toHaveBeenCalledTimes(1);
+    expect(result.freshness).toBe('fresh');
+  }, 20_000);
+
+  test('403 plus a failing browser factory degrades to unavailable with sanitized errors', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(wafResponse(403)));
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    const browserFactory = vi.fn(async () => {
+      throw new Error('chromium launch failed <html>\u0000secret</html>'.repeat(20));
+    });
+
+    const result = await fetchMayniladOutages({ browserFactory });
+
+    expect(result.outages).toEqual([]);
+    expect(result.freshness).toBe('unavailable');
+    expect(result.sourceErrors.length).toBe(3);
+    // The factory is not retried for every endpoint after it failed once.
+    expect(browserFactory).toHaveBeenCalledTimes(1);
+    for (const message of result.sourceErrors) {
+      expect(message.length).toBeLessThan(300);
+      expect(message).not.toContain('<');
+      expect(message).not.toContain('\u0000');
+    }
+    expect(result.endpoints.every((e) => e.stoppedReason === 'fetch-error')).toBe(true);
+  }, 20_000);
+
+  test('browserFactory: null keeps the scraper fetch-only', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(wafResponse(403)));
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages({ browserFactory: null });
+
+    expect(result.freshness).toBe('unavailable');
+    expect(result.sourceErrors.length).toBe(3);
+    expect(result.outages).toEqual([]);
+  });
 });

@@ -305,7 +305,20 @@ Reader layer `src/lib/cache/outages.ts`:
 
 UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when a source is degraded or unavailable, and nothing when both are `ok` or no health map is stored. Times are formatted in `Asia/Manila` with an explicit timezone.
 
-### D.5 Route map (19 routes in the last `next build`)
+### D.5 Maynilad dual transport (Pass 2)
+
+`src/lib/ingestion/maynilad.ts` keeps the same public result (`MayniladFetchResult`) and the same `SourceInput` mapping, so `mergeSnapshot` needed no change.
+
+- `WafBlockedError` marks a request that a WAF answered instead of data: HTTP 403 or 503, or a `text/html` answer whose first 4096 bytes contain `just a moment`, `cf-mitigated` or `challenge-platform`. The marker scan uses `includes` on a bounded slice; there is no regex on a response body.
+- `MayniladBrowserSession` is `{ fetchJsonText(url, signal), close() }`; `MayniladBrowserFactory` builds one. `fetchMayniladOutages({ browserFactory })` takes the factory: `undefined` uses the Playwright session, `null` stays fetch-only.
+- One transport per run. The plain fetch is tried first. On the first `WafBlockedError` the session opens lazily, and every later request in that run (all three endpoints, every `?id=<cursor>` page) goes through it, so Cloudflare is solved at most once. The session is closed in `finally`.
+- A factory that throws is not retried: the sanitized reason (120 chars, via `sanitizeSourceError`) is folded into the per-endpoint error, `stoppedReason` is `fetch-error`, and the result is `freshness: 'unavailable'`. No crash, no empty-but-fresh claim.
+- `src/lib/ingestion/maynilad-browser.ts` imports `playwright` dynamically (`await import('playwright')`), so no Next.js bundle pulls a browser driver. It opens headless Chromium on the Maynilad origin, waits up to 20 s for the interstitial title to clear, then runs same-origin `fetch(url, { credentials: 'include' })` inside the page. `close()` is idempotent and also runs when opening fails.
+- `.github/workflows/scrape.yml` runs `npx playwright install chromium` before the scraper.
+
+Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. The transport is correct and tested offline; whether Maynilad's WAF lets a GitHub Actions runner through is unverified.
+
+### D.6 Route map (19 routes in the last `next build`)
 
 | Route | Type |
 |---|---|
@@ -351,7 +364,15 @@ Pass 1 completion snapshot (2026-12-09):
 - Fixed: `normalizeOutages` id doubles the city slug; the scraper no longer drops a blocked source's last confirmed rows; per-source health is stored and shown.
 - Deviations worth knowing: `vitest.config.ts` gained `oxc: { jsx: { runtime: 'automatic' } }` because Vitest 5 / Vite 8 does not transform `jsx: preserve` from tsconfig, and the banner test must render a `.tsx` component. No dependency was added. The banner itself was not seen in a browser in fixtures mode, because fixtures mode stores no health map; the four states are covered by unit tests.
 
-Pass 2 entry conditions (all must be true before the first edit on `127.0.0.1:3002`):
+Pass 2 completion snapshot (2026-12-09):
+
+- Commit recorded in `STATUS.md`; new files `src/lib/ingestion/maynilad-browser.ts` and six fallback tests in `tests/unit/maynilad.test.ts` (30 existing assertions untouched).
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 84 files, 0 violations), test 0 (211 Vitest in 22 files + 35 `node --test`), build 0 (15/15 pages, 19 routes).
+- Live check on the production build: `http=200` on `127.0.0.1:3002/?source=fixtures` with CSP, `nosniff` and COOP present; ports 3000, 3001 and 3002 all `http=000` after teardown.
+- Live scraper check (`maxPages: 2`): `freshness: unavailable`, 0 outages, 0 pages, all three endpoints `fetch-error` with `browser fetch ... returned 403`. The fallback opened once and was reused, and the failure degraded cleanly.
+- Open risk: Maynilad data still does not arrive from this network. Pass 3 continues to show the degraded banner, which is the honest state; recovery now depends on Maynilad's WAF, not on this code.
+
+Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
 1. Xavi has audited and committed the Pass 1 tree.
 2. All four deterministic gates are green on the committed HEAD.

@@ -63,6 +63,7 @@ import {
 } from './parse-html-table';
 import { rowToPartialOutage, type PartialOutageRow } from './row-to-partial-outage';
 import { deriveProvince } from '@/lib/utils/province';
+import { sanitizeSourceError } from '@/lib/schemas/source-health';
 
 const MAYNI_BASE = 'https://www.mayniladwater.com.ph/wp-json/interruptions';
 const ENDPOINTS = ['emergency', 'scheduled', 'rotational'] as const;
@@ -134,16 +135,82 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// ---------- WAF detection & the dual transport ----------
+
+/** Only this many leading bytes of a non-JSON answer are inspected, so a huge body cannot be scanned. */
+const WAF_PREFIX_BYTES = 4096;
+/** Cloudflare's interstitial fingerprints, matched with `includes` (no regex, no backtracking). */
+const WAF_MARKERS = ['just a moment', 'cf-mitigated', 'challenge-platform'];
+/** Cap on the browser-failure detail folded into a source error. */
+const BROWSER_ERROR_LIMIT = 120;
+
+/** A request that a WAF (Cloudflare) answered with a block or a challenge instead of data. */
+export class WafBlockedError extends Error {
+  readonly status: number;
+  readonly url: string;
+
+  constructor(url: string, status: number, reason: string) {
+    super(`WAF challenge on ${url} (HTTP ${status}, ${reason})`);
+    this.name = 'WafBlockedError';
+    this.status = status;
+    this.url = url;
+  }
+}
+
+/**
+ * A transport that can answer one request. `fetchJsonText` is the only method ingestion needs, so a
+ * plain fetch and a browser session are interchangeable behind it.
+ */
+export interface MayniladBrowserSession {
+  fetchJsonText(url: string, signal?: AbortSignal): Promise<string>;
+  close(): Promise<void>;
+}
+
+export type MayniladBrowserFactory = (signal?: AbortSignal) => Promise<MayniladBrowserSession>;
+
+type MayniladFetchText = (url: string, signal?: AbortSignal) => Promise<string>;
+
+type RunTransport = {
+  fetchText: MayniladFetchText;
+  close: () => Promise<void>;
+};
+
+async function readBodyPrefix(res: Response, limit: number): Promise<string> {
+  try {
+    const body = await res.text();
+    return body.length > limit ? body.slice(0, limit) : body;
+  } catch {
+    return '';
+  }
+}
+
+function hasWafMarker(prefix: string): boolean {
+  const lower = prefix.toLowerCase();
+  return WAF_MARKERS.some((marker) => lower.includes(marker));
+}
+
 /** Fetch a URL through the throttle and hand back its body, refusing non-JSON answers. */
 async function fetchJsonText(url: string, signal?: AbortSignal): Promise<string> {
   const res = await throttledFetch(url, signal);
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+
+  // A 403/503 is reported as a WAF block without reading the body: that is the only way to tell a
+  // Cloudflare challenge apart from "Maynilad has no outages", and it is what triggers the fallback.
+  if (res.status === 403 || res.status === 503) {
+    const prefix = await readBodyPrefix(res, WAF_PREFIX_BYTES);
+    throw new WafBlockedError(url, res.status, hasWafMarker(prefix) ? 'cloudflare-challenge' : 'blocked-status');
+  }
 
   if (!res.ok) {
     throw new Error(`${url} returned ${res.status} ${res.statusText}`);
   }
 
-  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!ct.includes('application/json')) {
+    // A challenge can also arrive as 200 text/html; inspect a bounded prefix before deciding.
+    if (ct.includes('text/html')) {
+      const prefix = await readBodyPrefix(res, WAF_PREFIX_BYTES);
+      if (hasWafMarker(prefix)) throw new WafBlockedError(url, res.status, 'html-challenge');
+    }
     throw new Error(`${url} returned content-type ${res.headers.get('content-type')}, expected application/json`);
   }
 
@@ -152,6 +219,77 @@ async function fetchJsonText(url: string, signal?: AbortSignal): Promise<string>
   } catch (err) {
     throw new Error(`failed to read body from ${url}: ${err}`);
   }
+}
+
+async function loadDefaultBrowserFactory(): Promise<MayniladBrowserFactory> {
+  // Dynamic on purpose: Playwright is loaded only when a run is actually blocked.
+  const mod = await import('./maynilad-browser');
+  return mod.createPlaywrightMayniladSession;
+}
+
+/**
+ * One transport per `fetchMayniladOutages` run. The browser session is opened lazily, on the first
+ * blocked request, and then reused for every later request in the run (all three endpoints and every
+ * `?id=<cursor>` continuation), so Cloudflare is solved at most once. A factory that fails is not
+ * retried, so a blocked run costs one failed browser launch, not three.
+ */
+function createRunTransport(input: {
+  signal?: AbortSignal;
+  browserFactory?: MayniladBrowserFactory | null;
+  sourceErrors: string[];
+}): RunTransport {
+  let session: MayniladBrowserSession | null = null;
+  let sessionPending: Promise<MayniladBrowserSession | null> | null = null;
+  let browserUnavailable = input.browserFactory === null;
+  let browserActive = false;
+  let browserFailure = '';
+
+  const openSession = async (): Promise<MayniladBrowserSession | null> => {
+    if (session) return session;
+    if (browserUnavailable) return null;
+    sessionPending ??= (async () => {
+      try {
+        const factory = input.browserFactory ?? (await loadDefaultBrowserFactory());
+        const opened = await factory(input.signal);
+        session = opened;
+        return opened;
+      } catch (err) {
+        browserUnavailable = true;
+        browserFailure = sanitizeSourceError(err instanceof Error ? err.message : String(err)).slice(
+          0,
+          BROWSER_ERROR_LIMIT,
+        );
+        return null;
+      }
+    })();
+    return sessionPending;
+  };
+
+  const fetchText: MayniladFetchText = async (url, signal) => {
+    if (browserActive && session) return session.fetchJsonText(url, signal);
+
+    try {
+      return await fetchJsonText(url, signal);
+    } catch (err) {
+      if (!(err instanceof WafBlockedError)) throw err;
+      const opened = await openSession();
+      if (!opened) {
+        // The block is the real cause; the failed fallback is the reason it was not worked around.
+        throw new Error(browserFailure ? `${err.message}; browser fallback failed: ${browserFailure}` : err.message);
+      }
+      browserActive = true;
+      return opened.fetchJsonText(url, signal);
+    }
+  };
+
+  return {
+    fetchText,
+    close: async () => {
+      const open = session;
+      session = null;
+      if (open) await open.close().catch(() => undefined);
+    },
+  };
 }
 
 /**
@@ -213,6 +351,7 @@ async function fetchMayniladEndpoint(
   type: MayniladEndpoint,
   signal: AbortSignal | undefined,
   maxPages: number,
+  fetchText: MayniladFetchText,
 ): Promise<EndpointOutcome> {
   const url = `${MAYNI_BASE}/${type}`;
   const progress: EndpointStatsCore = {
@@ -223,7 +362,7 @@ async function fetchMayniladEndpoint(
   };
 
   try {
-    return await fetchMayniladEndpointPages(type, url, signal, maxPages, progress);
+    return await fetchMayniladEndpointPages(type, url, signal, maxPages, progress, fetchText);
   } catch (err) {
     return {
       ok: false,
@@ -243,8 +382,9 @@ async function fetchMayniladEndpointPages(
   signal: AbortSignal | undefined,
   maxPages: number,
   progress: EndpointStatsCore,
+  fetchText: MayniladFetchText,
 ): Promise<EndpointOutcome> {
-  const body = await fetchJsonText(url, signal);
+  const body = await fetchText(url, signal);
   progress.pagesFetched++;
 
   // The response is a JSON object whose value is a string containing the HTML fragment.
@@ -310,7 +450,7 @@ async function fetchMayniladEndpointPages(
     await sleep(PAGE_GAP_MS);
     let pageBody: string;
     try {
-      pageBody = await fetchJsonText(`${url}?id=${encodeURIComponent(cursor)}`, signal);
+      pageBody = await fetchText(`${url}?id=${encodeURIComponent(cursor)}`, signal);
     } catch (err) {
       if (signal?.aborted) {
         // The deadline fired mid-page: keep this endpoint's rows rather than discarding them, and
@@ -499,6 +639,11 @@ export async function fetchMayniladOutages(opts?: {
   timeoutMs?: number;
   /** Page cap per endpoint; defaults to MAX_PAGES. Mainly for bounded smoke runs. */
   maxPages?: number;
+  /**
+   * Opens a browser session when a request is blocked by Cloudflare. Defaults to the Playwright
+   * session; pass `null` to stay fetch-only (unit tests and any caller that cannot run a browser).
+   */
+  browserFactory?: MayniladBrowserFactory | null;
 }): Promise<MayniladFetchResult> {
   // One deadline for the whole scrape. Aborting stops further requests; it does not throw away the
   // rows already read, so the caller gets whatever came back inside the window. A scheduled job
@@ -513,9 +658,15 @@ export async function fetchMayniladOutages(opts?: {
   if (callerSignal?.aborted) controller.abort();
   else callerSignal?.addEventListener('abort', relayAbort, { once: true });
 
+  const sourceErrors: string[] = [];
+  const transport = createRunTransport({
+    signal: controller.signal,
+    browserFactory: opts?.browserFactory,
+    sourceErrors,
+  });
+
   try {
     const fetchedAt = new Date();
-    const sourceErrors: string[] = [];
     const allRows: Array<{ row: PartialOutageRow; type: MayniladEndpoint }> = [];
     const maxPages = Math.max(1, opts?.maxPages ?? MAX_PAGES);
     let pagesFetched = 0;
@@ -524,7 +675,7 @@ export async function fetchMayniladOutages(opts?: {
 
     for (const type of ENDPOINTS) {
       const startedAt = Date.now();
-      const outcome = await fetchMayniladEndpoint(type, controller.signal, maxPages);
+      const outcome = await fetchMayniladEndpoint(type, controller.signal, maxPages, transport.fetchText);
       pagesFetched += outcome.stats.pagesFetched;
       if (outcome.stats.stoppedReason === 'cap-hit' || outcome.stats.stoppedReason === 'aborted') {
         truncated = true;
@@ -602,6 +753,7 @@ export async function fetchMayniladOutages(opts?: {
       endpoints,
     };
   } finally {
+    await transport.close();
     clearTimeout(timeoutId);
     callerSignal?.removeEventListener('abort', relayAbort);
   }

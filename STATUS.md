@@ -10,7 +10,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 0-Clone-Verify | none | Clone, `npm ci`, baseline gates, endpoint probe | COMPLETE |
 | 0-Adopt | none | Skill bundle, ignore hygiene, four memory files | COMPLETE |
 | 1 | `127.0.0.1:3001` | Per-source snapshot resilience + source-health UI | COMPLETE |
-| 2 | `127.0.0.1:3002` | Maynilad data recovery | NOT STARTED |
+| 2 | `127.0.0.1:3002` | Maynilad data recovery | COMPLETE |
 | 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | NOT STARTED |
 
 Ports 3000 and 3001 are closed at this checkpoint. Only one dev server runs at a time.
@@ -23,14 +23,14 @@ Ports 3000 and 3001 are closed at this checkpoint. Only one dev server runs at a
 | 2026-12-09 | 0-Clone-Verify | COMPLETE | HEAD `4b83439`, LF locked, `npm ci` exit 0, four gates green, Maynilad endpoints probed at HTTP 403. |
 | 2026-12-09 | 0-Adopt | COMPLETE | 101 skills in each skill tree, ignore and attributes hygiene, four memory files, gates green, no application code touched. |
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
-| — | 2 | NOT STARTED | Starts on `127.0.0.1:3002`. |
+| 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | — | 3 | NOT STARTED | Starts on `127.0.0.1:3003`. |
 
 ## 3. Open defect
 
 Maynilad's three WP REST endpoints answer HTTP 403 with a Cloudflare challenge page. Full evidence in `ARCHITECTHANDOFF.md` Section A.3.
 
-Status after Pass 1: the silent wipeout is fixed in the merge layer. A blocked Maynilad now keeps its last confirmed rows for up to 36 hours and is reported as `degraded`; with nothing recent it is reported as `unavailable`, and the dashboard says so. Remaining defect: Maynilad still returns no live data, so ingestion recovery is Pass 2 on `127.0.0.1:3002`.
+Status after Pass 2: the silent wipeout is fixed in the merge layer, and Maynilad ingestion now has a real browser transport behind the plain fetch. It is still blocked from this network: Cloudflare answers 403 to every `/wp-json/interruptions/*` route even inside a cleared Chromium page, and the public interruption page no longer renders tables. The product reports `unavailable` with the reason, which is the honest state. Remaining risk: whether a GitHub Actions runner is allowed through is unverified.
 
 ## 4. Pass 0-Adopt verification evidence (verbatim)
 
@@ -175,6 +175,91 @@ curl 127.0.0.1:3000 -> http=000
 curl 127.0.0.1:3001 -> http=000
 ```
 
-## 6. Next action
+## 6. Pass 2 verification evidence (verbatim)
 
-Xavi audits and commits the Pass 1 tree. Pass 2 starts on `127.0.0.1:3002` with a Maynilad transport behind the same `SourceInput` contract, tested offline against a recorded response.
+RED before GREEN (new tests run against the unchanged transport):
+
+```
+FAIL  tests/unit/maynilad.test.ts > fetchMayniladOutages Cloudflare fallback > 403 challenge opens ONE browser session and every request goes through it
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+FAIL  > 503 also triggers the browser fallback
+FAIL  > an HTML challenge served with 200 also triggers the fallback
+FAIL  > 403 plus a failing browser factory degrades to unavailable with sanitized errors
+Test Files  1 failed (1)
+     Tests  4 failed | 32 passed (36)
+```
+
+After the fix:
+
+```
+tests/unit/maynilad.test.ts  Tests  36 passed (36)
+```
+
+Gates:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 84 file(s).
+TEST=0
+  Test Files  22 passed (22)
+       Tests  211 passed (211)
+  ℹ tests 35  ℹ pass 35  ℹ fail 0
+BUILD=0
+  ✓ Compiled successfully in 2.9s
+  [Upstash Redis] The 'url'/'token' property is missing … [repeated 10 times in build + startup; expected, no credentials loaded]
+```
+
+Live check on the production build:
+
+```
+npx next start -H 127.0.0.1 -p 3002 -> Ready in 794ms
+curl "http://127.0.0.1:3002/?source=fixtures" -> http=200
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; …
+X-Content-Type-Options: nosniff
+Cross-Origin-Opener-Policy: same-origin
+```
+
+Live scraper check (`fetchMayniladOutages({ maxPages: 2 })`, real Chromium, zero Redis writes):
+
+```
+{
+  "freshness": "unavailable",
+  "outages": 0,
+  "pagesFetched": 0,
+  "truncated": false,
+  "endpoints": [
+    { "endpoint": "emergency", "stoppedReason": "fetch-error", "rowsCollected": 0, "pagesFetched": 0 },
+    { "endpoint": "scheduled", "stoppedReason": "fetch-error", "rowsCollected": 0, "pagesFetched": 0 },
+    { "endpoint": "rotational", "stoppedReason": "fetch-error", "rowsCollected": 0, "pagesFetched": 0 }
+  ],
+  "sourceErrors": [
+    "emergency: browser fetch https://www.mayniladwater.com.ph/wp-json/interruptions/emergency returned 403",
+    "scheduled: browser fetch https://www.mayniladwater.com.ph/wp-json/interruptions/scheduled returned 403",
+    "rotational: browser fetch https://www.mayniladwater.com.ph/wp-json/interruptions/rotational returned 403"
+  ]
+}
+```
+
+Live browser recon (headless Chromium, homepage cleared, `cf_clearance` set):
+
+```
+/wp-json/                         200  application/json  723003 bytes, 495 routes, lists /interruptions/{emergency,scheduled,rotational,traffic}
+/wp-json/interruptions/emergency  403  text/html  "Just a moment..."
+/wp-json/interruptions/scheduled  403  text/html  "Just a moment..."
+/wp-json/interruptions/rotational 403  text/html  "Just a moment..."
+/water-service-interruption/      -> redirect to water-service-interruption-during-holy-week-2015/, 0 <table> elements
+DOM #emergency_sched / #scheduled_sched / #rotational_sched: 0 / 0 / 0
+```
+
+Port teardown:
+
+```
+port 3000 -> http=000
+port 3001 -> http=000
+port 3002 -> http=000
+```
+
+## 7. Next action
+
+Xavi audits and commits the Pass 2 tree. Pass 3 starts on `127.0.0.1:3003`: Playwright desktop and mobile E2E, including the Maynilad degraded banner, then the modern web and SEO audits. Maynilad live data stays blocked until its WAF allows the runner; the product reports that state honestly.
