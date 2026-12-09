@@ -412,6 +412,18 @@ Pass 3.2 completion snapshot (2026-12-09, no dev port):
 - Verified offline only: `npm run sync:maynilad -- --bogus` printed `Unknown option "--bogus".` with the usage line and exit 1. The headed sync was not run end to end, so a real Cloudflare clearance is still unproven.
 - How it pairs with the scheduled scrape: GitHub Actions keeps its 36-hour carry-forward, and the local sync can refresh Maynilad sooner. The two write the same `last-known-good-outages` key, so the newest write wins and each keeps the other source intact.
 
+Pass 3.2.1 completion snapshot (2026-12-09, no dev port):
+
+- Reported symptom: `npm run sync:maynilad -- --dry-run` closed its window at once and every endpoint came back 403, while the same `/wp-json/interruptions/emergency` URL opens as live JSON in the user's own browser.
+- Root cause: the session warmed up on the homepage, which is answered from cache with a `200` and no challenge title, so `waitForClearance` returned immediately. The first in-page `fetch` then met the challenge on the protected path and the run ended before that challenge was ever shown. The homepage proves nothing; only the protected path does.
+- Fix, headed mode only: the session now goes straight to `.../wp-json/interruptions/emergency`, keeps the window open, and polls `document.body.innerText` until `isValidMayniladJsonBody()` accepts it, up to `challengeTimeoutMs`. The first accepted body is cached, so the first `fetchJsonText` call costs no second request. Later calls still try the in-page fetch first and fall back to a top-level `page.goto` plus the same JSON wait when the answer is 403, 503 or non-JSON.
+- Two new pure helpers, exported for tests: `buildHeadedLaunchOptions(channel?)` returns `headless: false`, `ignoreDefaultArgs: ['--enable-automation']`, `args: ['--disable-blink-features=AutomationControlled']` and an optional channel; `isValidMayniladJsonBody(text)` bounds the text to 200 000 characters, rejects `<html`, `<!doctype` and `Just a moment`, then accepts only a parsed string or a non-null object.
+- Launch order in headed mode: the requested channel, then `chrome`, then `msedge`, then Playwright's bundled Chromium. A missing install is a warning, not a failure. Headless mode is untouched: plain `chromium.launch({ headless: true })`.
+- `close()` now closes the context and then the browser, is still safe to call twice, and still runs on a failed open.
+- `scripts/sync-maynilad.ts` now resolves the Redis credentials before it opens a window, so a missing `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*` pair) fails in under a second with guidance instead of after a browser launch. It also prints `Waiting up to 90s for Maynilad JSON to load in the browser window...`.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (231 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no dev server and no visible window were opened during this pass.
+- Still unproven: the headed run against live Cloudflare. The unit tests cover the launch options and the JSON-readiness rule only. `npm run sync:maynilad -- --dry-run` on a desktop session is the next check.
+
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
 1. Xavi has audited and committed the Pass 1 tree.

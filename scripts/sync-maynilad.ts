@@ -110,8 +110,15 @@ function readRedisConfig(): { url: string; token: string } {
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
 
+  // Check Redis first: a missing config must fail in under a second, before a window opens.
+  const redisConfig = options.dryRun ? null : readRedisConfig();
+  const waitSeconds = Math.round(options.challengeTimeoutMs / 1000);
+
   console.warn(
     'Opening a browser window for Maynilad. If Cloudflare shows a verification checkbox, click it once and wait.',
+  );
+  console.warn(
+    `Waiting up to ${waitSeconds}s for Maynilad JSON to load in the browser window...`,
   );
   if (options.dryRun) {
     console.warn('Dry run: Redis and Web Push are not touched.');
@@ -159,8 +166,11 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (redisConfig === null) {
+    throw new Error('Redis credentials were not resolved; nothing was written.');
+  }
   const nowMs = Date.now();
-  const redis = new Redis(readRedisConfig());
+  const redis = new Redis(redisConfig);
 
   let previousSnapshot: PreviousSnapshot | null = null;
   try {

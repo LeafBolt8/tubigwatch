@@ -14,6 +14,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | COMPLETE |
 | 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the blocked Maynilad feed | COMPLETE |
 | 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`) | COMPLETE |
+| 3.2.1 | none | Headed clearance fix and pre-flight Redis check | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -27,6 +28,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-09 | 3.2.1 | COMPLETE | Headed mode no longer trusts the cached homepage. It opens the protected `emergency` route, polls the visible body until it is real JSON, and caches that first body. In-page fetch falls back to a top-level `page.goto` on 403/503 or non-JSON. Automation flags are hidden and the launch tries Edge, Chrome, then bundled Chromium. Redis credentials are checked before a window opens. Nine offline tests, RED 9 failed → GREEN 45/45. Five gates green, ports 3000–3004 closed. The live headed run is still unproven. |
 | 2026-12-09 | 3.2 | COMPLETE | Local headed-browser sync: `npm run sync:maynilad` opens a visible browser, clears the Cloudflare challenge once, and reads the official Maynilad endpoints. `mergeSingleSourceSync()` replaces only Maynilad rows and keeps Manila Water intact; a failed fetch writes nothing. Three new offline tests (RED 3 failed → GREEN 11/11). Five gates green, ports 3000–3004 closed, no dev server started, local commit only (no push). The headed run itself was not executed. |
 | 2026-12-09 | 3.1 | COMPLETE | Search-grounded Gemini fallback (`fetchMayniladGeminiFallback`), optional `fallbackUsed` health field, a distinct banner sentence, scraper wiring and `GEMINI_API_KEY` in the workflow. RED 8 failed → GREEN 20/20; five gates green, ports 3000–3004 closed, local commit only (no push). Live key is quota-limited (429), so no grounded row is verified yet. |
 
@@ -431,11 +433,46 @@ The first attempt used the bare `tsx` command and failed with `'tsx' is not reco
 
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000` at the start and at the end of the pass. No dev server was started.
 
+## 7.3 Pass 3.2.1 verification evidence (verbatim)
+
+RED before the helpers existed, `npx vitest run tests/unit/maynilad-browser.test.ts`, exit 1:
+
+```
+ FAIL  tests/unit/maynilad-browser.test.ts > buildHeadedLaunchOptions > hides the automation flag…
+ Test Files  1 failed (1)
+      Tests  9 failed (9)
+```
+
+GREEN after the implementation:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 85 file(s).
+     (0 errors, 0 warnings)
+TEST=0
+  Test Files  24 passed (24)
+       Tests  231 passed (231)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (47.5s)
+```
+
+The targeted pair `npx vitest run tests/unit/maynilad-browser.test.ts tests/unit/maynilad.test.ts` reported `Test Files 2 passed (2) / Tests 45 passed (45)`.
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000` before and after the pass. No dev server and no visible browser window were opened during this pass.
+
+Not verified: the headed run against live Cloudflare, and the fail-fast Redis message. The code path is ordered (credentials first) but it was not executed, because that would have launched a window.
+
 ## 8. Backlog
 
 Pass 3.2 is done offline; the headed run is still unproven:
 
-- Run `npm run sync:maynilad -- --dry-run` on a machine with a visible desktop, click the Cloudflare checkbox if it appears, and confirm the printed outage, city and barangay counts.
+- Run `npm run sync:maynilad -- --dry-run` on a machine with a visible desktop. The window now opens on the protected `emergency` route; click the Cloudflare checkbox if it appears and confirm the printed outage, city and barangay counts.
+- If the window stays on the challenge past 90 s, raise the wait with `--timeout-ms=180000`.
 - Then run `npm run sync:maynilad` once to refresh `last-known-good-outages`, and confirm that Manila Water rows and health survive.
 - If Edge is missing, the session falls back to Playwright's bundled Chromium; both are fine.
 
