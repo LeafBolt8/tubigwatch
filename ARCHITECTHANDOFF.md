@@ -70,6 +70,7 @@ Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&
 | 1 | `127.0.0.1:3001` | Per-source snapshot resilience and source-health UI. |
 | 2 | `127.0.0.1:3002` | Maynilad data recovery. |
 | 3 | `127.0.0.1:3003` | E2E verification, modern web and SEO polish. |
+| 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the WAF-blocked Maynilad feed. |
 
 Pass 1 (no new dependency expected):
 
@@ -386,6 +387,18 @@ Pass 3 completion snapshot (2026-12-09):
 - Live check: `npx next start -H 127.0.0.1 -p 3003` answered `http=200` on `/?source=fixtures` and on `/?source=fixtures&health=unavailable`, with CSP, `nosniff` and COOP present, and the unavailable copy in the served HTML. Ports 3000, 3001, 3002 and 3003 then all `http=000`.
 - Follow-ups, not done in Pass 3: (1) No JSON-LD was added, because the repository invariant forbids `dangerouslySetInnerHTML` anywhere and JSON-LD needs a `<script type="application/ld+json">`. Adding structured data needs a written exception to that invariant first. (2) `src/lib/seo/sitemap.ts` still sets `changeFrequency` and `priority`, which Google ignores; the file was outside the Pass 3 scope.
 - Next operator check: push `main` and watch the GitHub Actions `Scheduled Scrape` job. Whether a GitHub-hosted runner passes Maynilad's WAF is still unverified, and only that job can answer it.
+
+Pass 3.1 completion snapshot (2026-12-09, `127.0.0.1:3004`):
+
+- Contract: `fetchMayniladGeminiFallback(opts)` in `src/lib/ingestion/gemini.ts` returns `{ outages, sourceErrors, validationIssues, usedFallback }` and never throws. It takes `apiKey` (default `process.env.GEMINI_API_KEY`), `model` (default `process.env.GEMINI_MODEL`, then `gemini-3.8-flash`), `now` (default `() => new Date()`), `timeoutMs` (default `GEMINI_FALLBACK_TIMEOUT_MS = 45_000`) and an injectable `client`, so unit tests make no network call.
+- Search grounding: the request carries `tools: [{ googleSearch: {} }]` and asks for Maynilad (West Zone, Metro Manila and Cavite) advisories current as of the Asia/Manila date, as JSON matching the existing schema, with an ISO-8601 `+08:00` window and a grounded `sourceUrl`.
+- Zero trust: the answer is bounded to 200 000 characters and unfenced without a regex. Each row is validated on its own (`GeminiRawOutageSchema`), so one bad row never discards the good ones. A row from another concessionaire, a row whose `endsAt` is already past, and a row that fails `OutageSchema` are rejected and counted in `validationIssues`. Accepted rows are forced to `concessionaire: 'maynilad'` and `confidence: 'inferred'`, get `id = maynilad-gemini-<sha1(concessionaire|startsAt|sorted barangay names)[0..16]>`, and take their province from `deriveProvince`.
+- Health field: `ConcessionaireHealthSchema.fallbackUsed` is an optional boolean, so every snapshot written before it still parses. `mergeSnapshot` reports a fallback source as `degraded` with `preservedStale: false` and keeps the note in `error`. An empty fallback result leaves Pass 1 carry-forward and `unavailable` behaviour unchanged.
+- Wiring: `scripts/scrape.ts` still tries `fetchMayniladOutages({ timeoutMs: 500000 })` first and calls the fallback only when that returns 0 rows together with an error or a throw. `.github/workflows/scrape.yml` passes `GEMINI_API_KEY` and still installs Playwright Chromium, so the official path recovers if Cloudflare clears.
+- Banner: a fourth, distinct sentence, `Maynilad's direct feed is temporarily blocked. Showing Maynilad advisories confirmed by Google Search until the feed recovers.` `?source=fixtures&health=fallback` renders it without Redis.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 84 files, 0 violations), test 0 (219 Vitest in 23 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Live check `http=200` on `/?source=fixtures`, `?health=fallback` and `?health=degraded`; ports 3000 to 3004 all `http=000`.
+- Live dry-run: the local key answered 429 (quota exhausted) in 346 ms. The helper returned 0 rows, `usedFallback: false`, a redacted provider message, no Redis write and no push. No grounded row has been verified live.
+- Follow-ups: (1) search grounding needs a key with quota before any live row can be confirmed; (2) the fallback shares no id with a direct Maynilad row, so a switch between transports can look like a new outage to push matching — watch the first live run for duplicate alerts.
 
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 

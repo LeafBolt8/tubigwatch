@@ -29,6 +29,11 @@ export type SourceInput = {
   sourceErrors: string[];
   truncated?: boolean;
   failed?: boolean;
+  /**
+   * True when the rows came from a non-official but verified fallback (search-grounded Maynilad
+   * advisories) instead of the source's own feed. Reported as `degraded`, never as `ok`.
+   */
+  fallbackUsed?: boolean;
 };
 
 export type PreviousSnapshot = {
@@ -118,6 +123,7 @@ function assessSource(
         lastAttemptAt: nowMs,
         error,
         preservedStale: false,
+        ...(input.fallbackUsed === true ? { fallbackUsed: true } : {}),
       },
     };
   }
@@ -138,6 +144,7 @@ function assessSource(
         ),
         ...(input.truncated === true ? { truncated: true } : {}),
         preservedStale: false,
+        ...(input.fallbackUsed === true ? { fallbackUsed: true } : {}),
       },
     };
   }

@@ -4,6 +4,7 @@ import webpush from 'web-push';
 import { archiveOutages } from '../src/lib/cache/history';
 import { mergeSnapshot } from '../src/lib/ingestion/merge-snapshot';
 import type { PreviousSnapshot, SourceInput } from '../src/lib/ingestion/merge-snapshot';
+import { fetchMayniladGeminiFallback } from '../src/lib/ingestion/gemini';
 import { fetchMayniladOutages } from '../src/lib/ingestion/maynilad';
 import { fetchManilaWaterOutages } from '../src/lib/ingestion/manila-water';
 import { cleanBarangayName } from '../src/lib/utils/barangay-name';
@@ -161,6 +162,36 @@ async function main() {
     };
   }
 
+  // Last resort, and only when the official feed gave us nothing: a blocked or failed direct read
+  // must not look like a quiet day. Gemini runs here and nowhere else — never on a Vercel render.
+  const directMayniladFailed =
+    mayniladInput.outages.length === 0 &&
+    (mayniladInput.sourceErrors.length > 0 || mayniladInput.failed === true);
+
+  if (directMayniladFailed) {
+    const fallback = await fetchMayniladGeminiFallback();
+
+    for (const issue of fallback.validationIssues) {
+      console.warn(`Gemini fallback: ${issue}`);
+    }
+
+    if (fallback.outages.length > 0) {
+      mayniladInput = {
+        outages: fallback.outages,
+        sourceErrors: [
+          'Direct Maynilad feed unavailable (WAF/403); showing search-grounded advisories.',
+        ],
+        truncated: false,
+        fallbackUsed: true,
+      };
+      console.warn(`Gemini fallback: ${fallback.outages.length} search-grounded Maynilad outage(s).`);
+    } else {
+      console.warn(
+        `Gemini fallback returned no usable rows. ${fallback.sourceErrors.join('; ') || 'no row passed validation.'}`,
+      );
+    }
+  }
+
   let manilaWaterInput: SourceInput;
   try {
     const res = await fetchManilaWaterOutages();
@@ -194,6 +225,7 @@ async function main() {
       `${health.outageCount} outage(s)`,
       health.truncated ? 'truncated' : null,
       health.preservedStale ? 'carried forward from the last good snapshot' : null,
+      health.fallbackUsed ? 'search-grounded fallback' : null,
       health.error ?? null,
     ]
       .filter(Boolean)

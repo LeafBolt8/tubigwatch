@@ -11,6 +11,8 @@ export const GeminiRawOutageSchema = z.object({
   endsAt: z.string().optional(),
   affectedAreas: z.array(AffectedAreaSchema),
   confidence: z.enum(['official', 'inferred']),
+  /** The official Maynilad page a search-grounded row was verified on. Absent for URL extraction. */
+  sourceUrl: z.string().optional(),
 });
 
 export type GeminiRawOutage = z.infer<typeof GeminiRawOutageSchema>;

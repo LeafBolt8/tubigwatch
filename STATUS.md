@@ -12,8 +12,9 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 1 | `127.0.0.1:3001` | Per-source snapshot resilience + source-health UI | COMPLETE |
 | 2 | `127.0.0.1:3002` | Maynilad data recovery | COMPLETE |
 | 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | COMPLETE |
+| 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the blocked Maynilad feed | COMPLETE |
 
-Ports 3000, 3001, 3002 and 3003 are all closed at this checkpoint. Only one dev server runs at a time.
+Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
 ## 2. Pass log
 
@@ -25,6 +26,7 @@ Ports 3000, 3001, 3002 and 3003 are all closed at this checkpoint. Only one dev 
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-09 | 3.1 | COMPLETE | Search-grounded Gemini fallback (`fetchMayniladGeminiFallback`), optional `fallbackUsed` health field, a distinct banner sentence, scraper wiring and `GEMINI_API_KEY` in the workflow. RED 8 failed → GREEN 20/20; five gates green, ports 3000–3004 closed, local commit only (no push). Live key is quota-limited (429), so no grounded row is verified yet. |
 
 ## 3. Open defect
 
@@ -313,13 +315,83 @@ Expected warning, present in build, E2E web server and the live server, harmless
 [Upstash Redis] The 'url'/'token' property is missing or undefined in your Redis config. … [repeated 12 times in the E2E run]
 ```
 
+## 7.1 Pass 3.1 verification evidence (verbatim)
+
+RED before the implementation, on the three touched test files:
+
+```
+ Test Files  3 failed (3)
+      Tests  8 failed | 12 passed (20)
+ EXIT=1
+ FAIL  tests/unit/merge-snapshot.test.ts > records a search-grounded Maynilad fallback as degraded
+   AssertionError: expected undefined to be true
+ FAIL  tests/unit/source-health-banner.test.ts > explains a search-grounded fallback
+   AssertionError: expected '<div role="status" …' to contain 'temporarily blocked'
+```
+
+The remaining six RED failures are the new fallback cases: the helper did not exist, so the import was undefined.
+
+GREEN after the implementation:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 84 file(s).
+TEST=0
+  Test Files  23 passed (23)
+       Tests  219 passed (219)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (48.5s)
+```
+
+The first E2E run of this pass failed one Mobile Safari test: `source-health.spec.ts:102` timed out in `page.waitForURL` after the "Browse all cities" click was dropped before hydration. The click now retries inside `expect(async () => …).toPass({ timeout: 15_000 })`, the same pattern `cities.spec.ts` already uses. No assertion was weakened, no test was skipped.
+
+Live dry-run (read-only, no Redis write, no push):
+
+```
+outages=0
+cities=0 barangays=0
+usedFallback=false
+sourceErrors=["Gemini fallback request failed: You exceeded your current quota, please check your plan and billing details. …"]
+validationIssues=[]
+elapsedMs=346
+```
+
+Live check on the production build:
+
+```
+npx next start -H 127.0.0.1 -p 3004
+?source=fixtures -> http=200
+?source=fixtures&health=fallback -> http=200
+?source=fixtures&health=degraded -> http=200
+served HTML contains: temporarily blocked. Showing Maynilad advisories confirmed by Google Search until the feed recovers.
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; …
+X-Content-Type-Options: nosniff
+Cross-Origin-Opener-Policy: same-origin
+```
+
+Port teardown:
+
+```
+port 3000 -> http=000
+port 3001 -> http=000
+port 3002 -> http=000
+port 3003 -> http=000
+port 3004 -> http=000
+```
+
 ## 8. Backlog
 
-Pass 3.1 (Pending GitHub Actions Scrape Verification):
+Pass 3.1 code is done; the runner check is still open:
 
 - Push `main`, then read the `Scheduled Scrape` job log on GitHub Actions. It is the only place that can answer whether a GitHub-hosted runner passes Maynilad's WAF.
-- If the runner is allowed: confirm a real snapshot arrives, then confirm the healthy dashboard shows no banner.
-- If the runner is blocked: keep the degraded banner and record the 403 evidence in `ARCHITECTHANDOFF.md` Section A.3.
+- If the runner is blocked, the new Gemini fallback runs next. Confirm in the log whether it returns rows, and whether `GEMINI_API_KEY` has quota there.
+- The local key is quota-limited (429), so a real grounded row has never been seen. Give the fallback a key with quota before calling it proven.
+- If a runner is allowed: confirm a real snapshot arrives, then confirm the healthy dashboard shows no banner.
 
 Open follow-ups, not done in Pass 3:
 
@@ -328,4 +400,4 @@ Open follow-ups, not done in Pass 3:
 
 ## 9. Next action
 
-Xavi audits and pushes the Pass 3 commit, then verifies the `Scheduled Scrape` GitHub Actions run (Pass 3.1). Maynilad live data stays blocked from this network until its WAF allows the runner; the product reports that state honestly.
+Xavi audits and pushes the Pass 3 and Pass 3.1 commits, then verifies the `Scheduled Scrape` GitHub Actions run. Maynilad live data stays blocked from this network until its WAF allows the runner; when the direct feed is blocked, the scrape now tries the search-grounded fallback before it falls back to carry-forward. The product reports that state honestly.

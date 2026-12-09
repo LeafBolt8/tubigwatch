@@ -45,6 +45,7 @@ One pass, one port. Stop the server before the next pass starts.
 | 1 | 3001 | `npm run dev -- --port 3001` | `curl -s -o /dev/null -w "http=%{http_code}\n" http://127.0.0.1:3001` → `http=000` |
 | 2 | 3002 | `npm run dev -- --port 3002` | same check on `3002` |
 | 3 | 3003 | `npm run dev -- --port 3003` | same check on `3003` |
+| 3.1 | 3004 | `npx next start -H 127.0.0.1 -p 3004` | same check on `3004` |
 
 `http=000` with curl exit 7 means nothing is listening. Any other code means the server is still up.
 
@@ -69,6 +70,7 @@ Then stop and wait for Xavi. Do not try a third variation.
 | 2026-12-09 | 0-Adopt | none | Curated skill bundle installed (101 skills in each of `.agents/skills` and `.claude/skills`), ignore and attributes hygiene added, four memory files written, gates re-run. No application code touched. Committed as anchor `2c7ffb7`. |
 | 2026-12-09 | 1 | 3001 | Sources: `normalizeOutages` is idempotent; `mergeSnapshot` carries forward a blocked source's fresh rows and reports per-source health; `/api/outages` untouched; source-health banner added. Gates green, live `http=200` on `/?source=fixtures`, ports torn down to `http=000`. |
 | 2026-12-09 | 2 | 3002 | Maynilad dual transport: `WafBlockedError` detection, one lazily opened Playwright session per run reused across all endpoints and cursors, `browserFactory` injection (`null` = fetch-only), Playwright Chromium install step in the scrape workflow. Six new offline tests, 30 existing tests untouched. Gates green, live `http=200`, ports 3000/3001/3002 all `http=000`. Live scrape still blocked: Maynilad answers 403 to every `/wp-json/interruptions/*` route even inside a cleared browser. |
+| 2026-12-09 | 3.1 | 3004 | Search-grounded Gemini fallback for the WAF-blocked Maynilad feed: `fetchMayniladGeminiFallback()` in `src/lib/ingestion/gemini.ts` with an injectable client, per-row validation, forced `maynilad`/`inferred`, stable `maynilad-gemini-*` ids and a closed-window reject; optional `fallbackUsed` health field; a distinct banner sentence; scraper wiring (direct fetch first, fallback only when it returns nothing) and `GEMINI_API_KEY` in the workflow. Six new offline fallback tests plus one merge test and one banner test, RED first (8 failed / 12 passed) then GREEN (20/20). Five gates green, live `http=200` on `/?source=fixtures&health=fallback`, ports 3000/3001/3002/3003/3004 all `http=000`. Live fallback call degraded on a 429 quota reply; no grounded row yet. |
 | 2026-12-09 | 3 | 3003 | Source-health E2E suite (`tests/e2e/source-health.spec.ts`, 5 tests × 2 projects) plus a fixtures-only health hook so the banner renders in a real browser for the first time. Accessibility: banner `<h2>` removed, `role="status"` kept. Metadata: root OG block plus `viewport.themeColor`/`colorScheme`. E2E gate 0 (66 passed, 2 skipped, 0 failed). Gates green, live `http=200` on `/?source=fixtures` and `?health=unavailable`, ports 3000/3001/3002/3003 all `http=000`. |
 
 ## 7. What the next executor must know first
@@ -76,6 +78,8 @@ Then stop and wait for Xavi. Do not try a third variation.
 - Maynilad's WAF blocks the three `/wp-json/interruptions/*` routes for this network even inside a real Chromium page that holds `cf_clearance`; the challenge never clears. Do not read that as "the fallback is broken": the run degrades to `fetch-error` and `unavailable`, which is the correct report. Test the fallback offline with a fake factory, never by launching a browser in a unit test.
 - The open production defect is a partial-source failure: Maynilad returns 403, `scripts/scrape.ts` saves a Manila-Water-only snapshot because the save guard only checks the merged total, and the old Maynilad rows are lost. See `ARCHITECTHANDOFF.md` Section A.3.
 - The Maynilad-only reader `getCachedMayniladOutages` still calls the live endpoint. It will throw on 403, and the caller must treat that as "no data", never as "no outages".
+- The Gemini fallback runs only in `scripts/scrape.ts`. Never import `src/lib/ingestion/gemini.ts` from `src/app/**` or `src/lib/cache/**`: the Vercel reader must stay deterministic. The default model name is `gemini-3.8-flash`; `gemini-2.5-flash` now answers 404 for new API keys.
+- A returned fallback row is never `official`. `fallbackUsed: true` is reported as `degraded` with `preservedStale: false`, so a reader can tell a search-grounded row from a carried-forward one.
 - `.agents/**` and `.claude/**` are gitignored and excluded from TypeScript, ESLint and Vitest. Do not add them back into any include path.
 - `vitest.config.ts` sets `oxc: { jsx: { runtime: 'automatic' } }`. Vitest 5 (Vite 8) ignores tsconfig `jsx: preserve`, so a test that renders a `.tsx` component fails without it. Do not remove that line.
 - `npm test` also runs the anti-slop guardrail's own suite; a broken guardrail fails CI. `.agents` and `.claude` are in the walker's ignore set, so the file count stays around 83.

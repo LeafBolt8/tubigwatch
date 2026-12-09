@@ -62,6 +62,18 @@ describe('SourceHealthBanner', () => {
     expect(html).toContain('Dec 9, 12:00');
   });
 
+  it('explains a search-grounded fallback without looking like a stale list', () => {
+    const html = render({
+      maynilad: health({ status: 'degraded', outageCount: 2, preservedStale: false, fallbackUsed: true }),
+      manila_water: health(),
+    });
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('temporarily blocked');
+    expect(html).toContain('confirmed by Google Search');
+    expect(html).not.toContain('Showing the last confirmed advisories from');
+  });
+
   it('warns that a truncated list may be incomplete', () => {
     const html = render({
       maynilad: health({ status: 'degraded', preservedStale: false, truncated: true }),

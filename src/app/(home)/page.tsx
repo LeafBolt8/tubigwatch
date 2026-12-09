@@ -30,7 +30,7 @@ type PageData = {
  * unavailable banner states could not be seen in a browser at all. The timestamps are fixed so the
  * rendered text is the same on every run, and this value is only ever attached in fixtures mode.
  */
-function fixtureSourceStatus(kind: 'degraded' | 'unavailable'): SourceHealthMap {
+function fixtureSourceStatus(kind: 'degraded' | 'unavailable' | 'fallback'): SourceHealthMap {
   const lastAttemptAt = Date.UTC(2026, 11, 9, 2, 0, 0);
   const lastSuccessAt = Date.UTC(2026, 11, 8, 22, 0, 0);
   return {
@@ -44,13 +44,23 @@ function fixtureSourceStatus(kind: 'degraded' | 'unavailable'): SourceHealthMap 
             preservedStale: true,
             error: 'browser fetch returned 403',
           }
-        : {
-            status: 'unavailable',
-            outageCount: 0,
-            lastSuccessAt,
-            lastAttemptAt,
-            error: 'browser fetch returned 403',
-          },
+        : kind === 'fallback'
+          ? {
+              status: 'degraded',
+              outageCount: outageFixtures.length,
+              lastSuccessAt: lastAttemptAt,
+              lastAttemptAt,
+              preservedStale: false,
+              fallbackUsed: true,
+              error: 'Direct Maynilad feed unavailable (WAF/403); showing search-grounded advisories.',
+            }
+          : {
+              status: 'unavailable',
+              outageCount: 0,
+              lastSuccessAt,
+              lastAttemptAt,
+              error: 'browser fetch returned 403',
+            },
     manila_water: {
       status: 'ok',
       outageCount: outageFixtures.length,
@@ -72,7 +82,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
   const isFixtures = sourceParam === 'fixtures';
   const healthParam = typeof searchParams.health === 'string' ? searchParams.health : undefined;
   const fixtureHealth =
-    isFixtures && (healthParam === 'degraded' || healthParam === 'unavailable')
+    isFixtures && (healthParam === 'degraded' || healthParam === 'unavailable' || healthParam === 'fallback')
       ? fixtureSourceStatus(healthParam)
       : undefined;
 

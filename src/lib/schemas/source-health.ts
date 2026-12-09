@@ -26,6 +26,11 @@ export const ConcessionaireHealthSchema = z
     error: z.string().max(MAX_SOURCE_ERROR_LENGTH).optional(),
     truncated: z.boolean().optional(),
     preservedStale: z.boolean().optional(),
+    /**
+     * True when the rows came from the search-grounded Gemini fallback because the direct feed was
+     * blocked. Optional, so every snapshot written before this field still parses.
+     */
+    fallbackUsed: z.boolean().optional(),
   })
   .strict();
 

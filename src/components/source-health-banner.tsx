@@ -46,6 +46,8 @@ function notesFor(sourceStatus: SourceHealthMap): Note[] {
       text = `${label} live advisories are currently unavailable. Showing ${OTHER[key]} advisories only until the feed recovers.`;
     } else if (health.preservedStale && health.lastSuccessAt !== null) {
       text = `${label} live updates are temporarily unreachable. Showing the last confirmed advisories from ${formatManilaTime(health.lastSuccessAt)} (Manila time).`;
+    } else if (health.fallbackUsed) {
+      text = `${label}'s direct feed is temporarily blocked. Showing ${label} advisories confirmed by Google Search until the feed recovers.`;
     } else if (health.truncated) {
       text = `The ${label} list may be incomplete because the fetch stopped before the last page.`;
     } else {

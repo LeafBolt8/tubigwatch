@@ -109,11 +109,16 @@ test('dashboard, cities, and map navigate cleanly with no console errors', async
   await expect(page.getByRole('main')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'TubigWatch' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Browse all cities' }).click();
-  await page.waitForURL(
-    (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
-    { waitUntil: 'commit' },
-  );
+  // The server HTML is interactive only after hydration, and WebKit drops a click that lands
+  // before it. Retry the click until the URL reflects the navigation, as cities.spec.ts does.
+  const browseLink = page.getByRole('link', { name: 'Browse all cities' });
+  await expect(async () => {
+    await browseLink.click();
+    await page.waitForURL(
+      (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
+      { waitUntil: 'commit', timeout: 2_000 },
+    );
+  }).toPass({ timeout: 15_000 });
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i);
 
   await page.getByRole('link', { name: 'Back to Dashboard' }).click();

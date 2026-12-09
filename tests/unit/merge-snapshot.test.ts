@@ -112,6 +112,29 @@ describe('mergeSnapshot', () => {
     expect(result.sourceStatus.manila_water.status).toBe('unavailable');
   });
 
+  it('records a search-grounded Maynilad fallback as degraded, not as carried-forward data', () => {
+    const result = mergeSnapshot({
+      maynilad: {
+        outages: [makeOutage('maynilad-gemini-1', 'maynilad'), makeOutage('maynilad-gemini-2', 'maynilad')],
+        sourceErrors: ['Direct Maynilad feed unavailable (WAF/403); showing search-grounded advisories.'],
+        fallbackUsed: true,
+      },
+      manilaWater: healthyManilaWater,
+      previousSnapshot: null,
+      nowMs: NOW,
+    });
+
+    expect(result.outages.filter((o) => o.concessionaire === 'maynilad')).toHaveLength(2);
+    expect(result.sourceStatus.maynilad.status).toBe('degraded');
+    expect(result.sourceStatus.maynilad.fallbackUsed).toBe(true);
+    expect(result.sourceStatus.maynilad.preservedStale).toBe(false);
+    expect(result.sourceStatus.maynilad.lastSuccessAt).toBe(NOW);
+    expect(result.sourceStatus.maynilad.error).toContain('search-grounded advisories');
+    expect(result.sourceStatus.manila_water.fallbackUsed).toBeUndefined();
+    expect(result.newOutages.filter((o) => o.concessionaire === 'maynilad')).toHaveLength(2);
+    expect(result.shouldWrite).toBe(true);
+  });
+
   it('marks a truncated read with rows as degraded and keeps the rows', () => {
     const result = mergeSnapshot({
       maynilad: {

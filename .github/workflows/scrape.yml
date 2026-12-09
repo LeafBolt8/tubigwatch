@@ -28,4 +28,7 @@ jobs:
           NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          # Search-grounded fallback for the Cloudflare-blocked Maynilad endpoints. When this is
+          # absent the scraper keeps its carry-forward behaviour; it never fails for a missing key.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: npx --yes tsx scripts/scrape.ts

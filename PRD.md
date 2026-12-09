@@ -18,7 +18,7 @@ Current production defect:
 ## 2. Non-goals
 
 - No user accounts, no login, no profiles.
-- No runtime LLM scraping in the production live path. The Gemini module stays out of the reader path.
+- No runtime LLM calls on Vercel user requests. Scheduled GitHub Actions ingestion may use strictly schema-validated Gemini Google Search grounding solely as an `inferred` fallback when Maynilad's direct API is WAF-blocked. The reader path never imports it.
 - Never collapse missing data into "no outages", at any layer.
 - No historical analytics dashboard, no Tagalog translation at v1.
 - No new runtime dependency without a written reason and Xavi's approval.
@@ -89,6 +89,15 @@ Pass 3 (`127.0.0.1:3003`):
 - SEO checks pass on `/city/*`, `/barangay/*`, `/cities`, `/robots.txt`, `/sitemap.xml`.
 - All five gates green; last dev server stopped with `http=000` proven.
 
+Pass 3.1 (`127.0.0.1:3004`), search-grounded fallback:
+
+- Offline tests name the gap before the fix: a missing key, an unverifiable row, a closed window, another concessionaire's row, a prose answer, an API throw and the new banner state. They fail before the helper exists and pass after it.
+- `fetchMayniladGeminiFallback` is called only from `scripts/scrape.ts`. No `src/app/**` and no `src/lib/cache/**` module imports it, so a Vercel render makes zero LLM calls.
+- Every accepted row is forced to `maynilad` and `inferred`, keeps a stable `maynilad-gemini-*` id across identical runs, and a row whose window already closed is rejected.
+- `fallbackUsed: true` is stored as a `degraded` Maynilad source with `preservedStale: false`, and the banner says in plain words that the direct feed is blocked and the rows come from Google Search.
+- No key, no quota and no usable row all leave Pass 1 carry-forward behaviour unchanged; the scraper still never throws for a missing key.
+- All five gates green; port 3004 closed with `http=000`.
+
 Pass 3 status, criterion by criterion:
 
 - Desktop and mobile: **met**. `Desktop Chrome` and `Mobile Safari` projects both run the suite; the last run is 66 passed, 2 skipped, 0 failed. The 2 skips are a pre-existing `test.skip`, not a new gap.
@@ -97,4 +106,5 @@ Pass 3 status, criterion by criterion:
 - SEO checks: **met** for `/cities`, `/city/*`, `/barangay/*`, `/robots.txt` and `/sitemap.xml` — self-referencing canonicals, one `h1`, one `main`, `lang="en"`, OG and Twitter tags present in the server HTML.
 - JSON-LD: **not done**. The repository invariant forbids `dangerouslySetInnerHTML`, which is how a JSON-LD block would be emitted. This needs a written exception first; it is not a Pass 3 regression.
 - All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0, build 0, e2e 0; ports 3000 to 3003 all `http=000`.
+- Pass 3.1 live dry-run: **degraded, quota-limited**. The local key answered 429 (quota exhausted) in 346 ms, and the helper returned 0 rows with a clean message and no secret in it. No grounded row has been produced yet, from this machine or from a runner.
 - Live Maynilad recovery: **pending**. Maynilad still answers 403 to every `/wp-json/interruptions/*` route and to `/wp/v2/posts` from this network, inside a real browser too. The product reports `unavailable`, which is honest. Verification must come from a GitHub Actions runner (`Scheduled Scrape`), which has not run yet.
