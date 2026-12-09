@@ -71,6 +71,7 @@ Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&
 | 2 | `127.0.0.1:3002` | Maynilad data recovery. |
 | 3 | `127.0.0.1:3003` | E2E verification, modern web and SEO polish. |
 | 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the WAF-blocked Maynilad feed. |
+| 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`), free Cloudflare bypass. |
 
 Pass 1 (no new dependency expected):
 
@@ -399,6 +400,17 @@ Pass 3.1 completion snapshot (2026-12-09, `127.0.0.1:3004`):
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 84 files, 0 violations), test 0 (219 Vitest in 23 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Live check `http=200` on `/?source=fixtures`, `?health=fallback` and `?health=degraded`; ports 3000 to 3004 all `http=000`.
 - Live dry-run: the local key answered 429 (quota exhausted) in 346 ms. The helper returned 0 rows, `usedFallback: false`, a redacted provider message, no Redis write and no push. No grounded row has been verified live.
 - Follow-ups: (1) search grounding needs a key with quota before any live row can be confirmed; (2) the fallback shares no id with a direct Maynilad row, so a switch between transports can look like a new outage to push matching — watch the first live run for duplicate alerts.
+
+Pass 3.2 completion snapshot (2026-12-09, no dev port):
+
+- Problem it solves: a scripted caller gets Cloudflare's 403 on every `/wp-json/interruptions/*` route. A person in their own browser can clear that challenge once, at no cost. `npm run sync:maynilad` opens a real, visible browser window and reads the endpoints through it.
+- Contract: `createPlaywrightMayniladSession(signal?, opts?)` in `src/lib/ingestion/maynilad-browser.ts` gained `MayniladBrowserSessionOptions` (`headless`, `challengeTimeoutMs`, `channel`). The one-argument callers are unchanged: default `headless: true` and a 20 s wait. A headed call defaults to a 90 s wait, shows the protected `emergency` route so its own challenge can be cleared, prefers the requested channel, and falls back to Playwright's bundled Chromium when that channel is not installed. `close()` still closes page, context and browser, and runs on failure.
+- Merge contract: `mergeSingleSourceSync({ concessionaire: 'maynilad', fresh, previousSnapshot, nowMs })` in `src/lib/ingestion/merge-snapshot.ts` returns `{ outages, sourceStatus, shouldWrite, newOutages }`. It replaces only the Maynilad rows, keeps every Manila Water row and its stored health verbatim, and writes nothing when the Maynilad fetch failed (`shouldWrite: false`). With no previous snapshot, Manila Water is reported `unavailable` with `lastSuccessAt: null` instead of looking successful. `fallbackUsed` is always `false` here, because a local sync reads the official feed.
+- CLI: `scripts/sync-maynilad.ts` accepts `--dry-run`, `--max-pages=N` and `--timeout-ms=N`, rejects an unknown flag with the usage line and exit 1, and prints the outage, city and barangay counts plus freshness and source errors. A non-dry run checks for Redis credentials, reads `last-known-good-outages`, writes back only when `shouldWrite` is true, and never sends a push.
+- `package.json` gained one script entry and no dependency: `"sync:maynilad": "npx --yes tsx --env-file=.env.local scripts/sync-maynilad.ts"`. `tsx` is not a local dependency, so the bare form failed with `'tsx' is not recognized`; `npx --yes tsx` is the convention the scrape workflow already uses.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (222 Vitest in 23 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000` before and after the pass; no dev server was started.
+- Verified offline only: `npm run sync:maynilad -- --bogus` printed `Unknown option "--bogus".` with the usage line and exit 1. The headed sync was not run end to end, so a real Cloudflare clearance is still unproven.
+- How it pairs with the scheduled scrape: GitHub Actions keeps its 36-hour carry-forward, and the local sync can refresh Maynilad sooner. The two write the same `last-known-good-outages` key, so the newest write wins and each keeps the other source intact.
 
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 

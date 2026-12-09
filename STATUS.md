@@ -13,6 +13,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 2 | `127.0.0.1:3002` | Maynilad data recovery | COMPLETE |
 | 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | COMPLETE |
 | 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the blocked Maynilad feed | COMPLETE |
+| 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`) | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -26,6 +27,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-09 | 3.2 | COMPLETE | Local headed-browser sync: `npm run sync:maynilad` opens a visible browser, clears the Cloudflare challenge once, and reads the official Maynilad endpoints. `mergeSingleSourceSync()` replaces only Maynilad rows and keeps Manila Water intact; a failed fetch writes nothing. Three new offline tests (RED 3 failed → GREEN 11/11). Five gates green, ports 3000–3004 closed, no dev server started, local commit only (no push). The headed run itself was not executed. |
 | 2026-12-09 | 3.1 | COMPLETE | Search-grounded Gemini fallback (`fetchMayniladGeminiFallback`), optional `fallbackUsed` health field, a distinct banner sentence, scraper wiring and `GEMINI_API_KEY` in the workflow. RED 8 failed → GREEN 20/20; five gates green, ports 3000–3004 closed, local commit only (no push). Live key is quota-limited (429), so no grounded row is verified yet. |
 
 ## 3. Open defect
@@ -384,7 +386,58 @@ port 3003 -> http=000
 port 3004 -> http=000
 ```
 
+## 7.2 Pass 3.2 verification evidence (verbatim)
+
+RED before the implementation, on `tests/unit/merge-snapshot.test.ts`:
+
+```
+ FAIL  tests/unit/merge-snapshot.test.ts > mergeSingleSourceSync > replaces only the Maynilad rows…
+TypeError: mergeSingleSourceSync is not a function
+ Test Files  1 failed (1)
+      Tests  3 failed | 8 passed (11)
+ EXIT=1
+```
+
+After the first GREEN attempt, one assertion still failed for a real reason: the preserved Manila Water row appeared in `newOutages` because the stored id lacked its normalised city suffix. Fixed in the helper with the module's existing prefix rule; no test was changed.
+
+GREEN after the fix:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 85 file(s).
+     (0 errors, 0 warnings)
+TEST=0
+  Test Files  23 passed (23)
+       Tests  222 passed (222)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (45.7s)
+```
+
+Offline CLI check (no browser opened):
+
+```
+> npx --yes tsx --env-file=.env.local scripts/sync-maynilad.ts --bogus
+Unknown option "--bogus".
+Usage: npm run sync:maynilad -- [--dry-run] [--max-pages=N] [--timeout-ms=N]
+BADFLAG_EXIT=1
+```
+
+The first attempt used the bare `tsx` command and failed with `'tsx' is not recognized as an internal or external command`, because `tsx` is not a local dependency. The script entry now uses `npx --yes tsx`, the same form the scrape workflow uses. No dependency was added.
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000` at the start and at the end of the pass. No dev server was started.
+
 ## 8. Backlog
+
+Pass 3.2 is done offline; the headed run is still unproven:
+
+- Run `npm run sync:maynilad -- --dry-run` on a machine with a visible desktop, click the Cloudflare checkbox if it appears, and confirm the printed outage, city and barangay counts.
+- Then run `npm run sync:maynilad` once to refresh `last-known-good-outages`, and confirm that Manila Water rows and health survive.
+- If Edge is missing, the session falls back to Playwright's bundled Chromium; both are fine.
 
 Pass 3.1 code is done; the runner check is still open:
 

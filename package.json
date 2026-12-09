@@ -14,7 +14,8 @@
     "test": "vitest run && node --test \"scripts/*.test.mjs\"",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "antislop": "node scripts/check-antislop.mjs"
+    "antislop": "node scripts/check-antislop.mjs",
+    "sync:maynilad": "npx --yes tsx --env-file=.env.local scripts/sync-maynilad.ts"
   },
   "dependencies": {
     "@google/genai": "^2.30.0",

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Outage } from '@/lib/schemas/outage';
 import { MAX_CARRY_FORWARD_MS } from '@/lib/schemas/source-health';
-import { mergeSnapshot } from '@/lib/ingestion/merge-snapshot';
+import { mergeSingleSourceSync, mergeSnapshot } from '@/lib/ingestion/merge-snapshot';
 
 const NOW = new Date('2026-12-09T12:00:00Z').getTime();
 const HOUR = 60 * 60 * 1000;
@@ -162,6 +162,88 @@ describe('mergeSnapshot', () => {
     });
 
     expect(result.sourceStatus.maynilad.status).toBe('unavailable');
+  });
+
+  describe('mergeSingleSourceSync', () => {
+    const previousHealth = {
+      maynilad: {
+        status: 'degraded' as const,
+        outageCount: 1,
+        lastSuccessAt: NOW - 2 * HOUR,
+        lastAttemptAt: NOW - 2 * HOUR,
+        preservedStale: true,
+        error: 'blocked',
+      },
+      manila_water: {
+        status: 'ok' as const,
+        outageCount: 1,
+        lastSuccessAt: NOW - HOUR,
+        lastAttemptAt: NOW - HOUR,
+        preservedStale: false,
+      },
+    };
+
+    const previous = {
+      outages: [makeOutage('maynilad-old-1', 'maynilad'), makeOutage('mw-prev-1', 'manila-water')],
+      timestamp: NOW - HOUR,
+      sourceStatus: previousHealth,
+    };
+
+    it('replaces only the Maynilad rows and keeps Manila Water and its health intact', () => {
+      const result = mergeSingleSourceSync({
+        concessionaire: 'maynilad',
+        fresh: { outages: [makeOutage('maynilad-fresh-1', 'maynilad')], sourceErrors: [] },
+        previousSnapshot: previous,
+        nowMs: NOW,
+      });
+
+      expect(result.shouldWrite).toBe(true);
+      expect(result.sourceStatus.maynilad.status).toBe('ok');
+      expect(result.sourceStatus.maynilad.lastSuccessAt).toBe(NOW);
+      expect(result.sourceStatus.maynilad.lastAttemptAt).toBe(NOW);
+      expect(result.sourceStatus.maynilad.fallbackUsed).toBe(false);
+      expect(result.sourceStatus.maynilad.preservedStale).toBe(false);
+      expect(result.sourceStatus.manila_water).toEqual(previousHealth.manila_water);
+
+      expect(result.outages.some((o) => o.id.startsWith('maynilad-fresh-1'))).toBe(true);
+      expect(result.outages.some((o) => o.id.startsWith('maynilad-old-1'))).toBe(false);
+      expect(result.outages.some((o) => o.id.startsWith('mw-prev-1'))).toBe(true);
+      expect(result.newOutages.map((o) => o.id)).toContain('maynilad-fresh-1-quezon-city');
+      expect(result.newOutages.some((o) => o.id.startsWith('mw-prev-1'))).toBe(false);
+    });
+
+    it('refuses to write when the Maynilad sync failed, leaving the snapshot untouched', () => {
+      const result = mergeSingleSourceSync({
+        concessionaire: 'maynilad',
+        fresh: {
+          outages: [],
+          sourceErrors: ['browser fetch returned 403'],
+        },
+        previousSnapshot: previous,
+        nowMs: NOW,
+      });
+
+      expect(result.shouldWrite).toBe(false);
+      expect(result.outages.map((o) => o.id).sort()).toEqual(previous.outages.map((o) => o.id).sort());
+      expect(result.sourceStatus).toEqual(previousHealth);
+      expect(result.newOutages).toEqual([]);
+    });
+
+    it('marks Manila Water unavailable when there is no previous snapshot', () => {
+      const result = mergeSingleSourceSync({
+        concessionaire: 'maynilad',
+        fresh: { outages: [makeOutage('maynilad-fresh-2', 'maynilad')], sourceErrors: [] },
+        previousSnapshot: null,
+        nowMs: NOW,
+      });
+
+      expect(result.shouldWrite).toBe(true);
+      expect(result.sourceStatus.maynilad.status).toBe('ok');
+      expect(result.sourceStatus.manila_water.status).toBe('unavailable');
+      expect(result.sourceStatus.manila_water.lastSuccessAt).toBeNull();
+      expect(result.sourceStatus.manila_water.outageCount).toBe(0);
+      expect(result.outages.map((o) => o.id)).toEqual(['maynilad-fresh-2-quezon-city']);
+    });
   });
 
   it('keeps the merged rows idempotent under a second normalize pass', () => {

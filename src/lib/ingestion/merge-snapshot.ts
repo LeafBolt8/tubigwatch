@@ -167,6 +167,106 @@ function isCarriedId(id: string, carriedIds: string[]): boolean {
   return carriedIds.some((carried) => id === carried || id.startsWith(`${carried}-`));
 }
 
+export type SingleSourceSyncInput = {
+  /** The source this sync refreshes. Every other concessionaire is preserved as stored. */
+  concessionaire: 'maynilad';
+  fresh: SourceInput;
+  previousSnapshot: PreviousSnapshot | null;
+  nowMs: number;
+};
+
+export type SingleSourceSyncResult = {
+  outages: Outage[];
+  sourceStatus: SourceHealthMap;
+  /** False means: do not touch Redis with this sync, it holds no new Maynilad rows. */
+  shouldWrite: boolean;
+  newOutages: Outage[];
+};
+
+/**
+ * Merges one source into a stored snapshot, by hand, from a local run.
+ *
+ * The scheduled scraper re-reads both sources, so it can use `mergeSnapshot`. A local sync only has
+ * fresh rows for one concessionaire; the other source's rows and health must survive untouched.
+ * A failed sync returns the previous snapshot unchanged with `shouldWrite: false`, so a local run
+ * that got blocked can never overwrite a good snapshot.
+ */
+export function mergeSingleSourceSync(input: SingleSourceSyncInput): SingleSourceSyncResult {
+  const { concessionaire, fresh, previousSnapshot, nowMs } = input;
+  const previousRows = previousSnapshot?.outages ?? [];
+  const previousStatus = previousSnapshot?.sourceStatus;
+  const otherRows = previousRows.filter((outage) => outage.concessionaire !== concessionaire);
+
+  if (isFailed(fresh)) {
+    return {
+      outages: previousRows,
+      sourceStatus: previousStatus ?? {
+        [concessionaire]: {
+          status: 'unavailable',
+          outageCount: 0,
+          lastSuccessAt: null,
+          lastAttemptAt: nowMs,
+          error: sanitizeSourceError(firstError(fresh)),
+          preservedStale: false,
+        },
+        manila_water: {
+          status: 'unavailable',
+          outageCount: 0,
+          lastSuccessAt: null,
+          lastAttemptAt: nowMs,
+          preservedStale: false,
+        },
+      },
+      shouldWrite: false,
+      newOutages: [],
+    };
+  }
+
+  const incomplete = fresh.truncated === true || fresh.sourceErrors.length > 0;
+
+  const refreshedHealth: ConcessionaireHealth = {
+    status: incomplete ? 'degraded' : 'ok',
+    outageCount: fresh.outages.length,
+    lastSuccessAt: nowMs,
+    lastAttemptAt: nowMs,
+    preservedStale: false,
+    // A local sync never uses the search-grounded fallback; these rows came from the feed itself.
+    fallbackUsed: false,
+    ...(fresh.truncated === true ? { truncated: true } : {}),
+    ...(incomplete
+      ? {
+          error: sanitizeSourceError(
+            fresh.sourceErrors.length > 0 ? firstError(fresh) : 'the source returned a partial list',
+          ),
+        }
+      : {}),
+  };
+
+  // Manila Water is only observed by the scheduled scrape. Keep its stored health verbatim; when
+  // there is no snapshot at all, say "unavailable" instead of pretending it succeeded.
+  const otherHealth: ConcessionaireHealth = previousStatus?.manila_water ?? {
+    status: 'unavailable',
+    outageCount: otherRows.length,
+    lastSuccessAt: null,
+    lastAttemptAt: nowMs,
+    preservedStale: false,
+  };
+
+  // `concessionaire` is literally 'maynilad': this helper refreshes exactly that source.
+  const sourceStatus: SourceHealthMap = { maynilad: refreshedHealth, manila_water: otherHealth };
+
+  const outages = normalizeOutages([...fresh.outages, ...otherRows]);
+  const previousIds = new Set(previousRows.map((outage) => outage.id));
+  const previousIdList = [...previousIds];
+  // Preserved rows were already published, so they must not look new after the city suffix is
+  // re-applied. The same prefix rule `mergeSnapshot` uses for carried rows applies here.
+  const newOutages = outages.filter(
+    (outage) => !previousIds.has(outage.id) && !isCarriedId(outage.id, previousIdList),
+  );
+
+  return { outages, sourceStatus, shouldWrite: true, newOutages };
+}
+
 export function mergeSnapshot(input: MergeSnapshotInput): MergeSnapshotResult {
   const { maynilad, manilaWater, previousSnapshot, nowMs } = input;
 

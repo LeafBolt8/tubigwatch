@@ -40,7 +40,9 @@ Current production defect:
 
 **FR-4 Idempotent normalization and consistent read surfaces.** Normalizing a row twice equals normalizing it once. `/api/outages` behaviour matches its tests, and the dashboard, city, barangay and API surfaces agree on the same snapshot and the same error strings.
 
-**FR-5 Preserve what already ships.** GIS map (`/map`, Leaflet plus `public/data/barangays-lowres.geojson`), SEO city and barangay pages, `robots.txt`, `sitemap.xml`, offline PWA shell, and Web Push subscriptions stay working.
+**FR-5 Local official sync.** A free, local path refreshes Maynilad from the official feed when the scheduled job is blocked: a visible browser window clears the challenge once and reads the same endpoints a person would. It never replaces the other concessionaire's rows, and a failed run writes nothing.
+
+**FR-6 Preserve what already ships.** GIS map (`/map`, Leaflet plus `public/data/barangays-lowres.geojson`), SEO city and barangay pages, `robots.txt`, `sitemap.xml`, offline PWA shell, and Web Push subscriptions stay working.
 
 ## 5. Security, performance and accessibility requirements
 
@@ -97,6 +99,13 @@ Pass 3.1 (`127.0.0.1:3004`), search-grounded fallback:
 - `fallbackUsed: true` is stored as a `degraded` Maynilad source with `preservedStale: false`, and the banner says in plain words that the direct feed is blocked and the rows come from Google Search.
 - No key, no quota and no usable row all leave Pass 1 carry-forward behaviour unchanged; the scraper still never throws for a missing key.
 - All five gates green; port 3004 closed with `http=000`.
+
+Pass 3.2 (no dev port), local headed-browser sync:
+
+- `npm run sync:maynilad` opens a visible browser window, waits up to 90 s for Cloudflare's challenge to leave the page, and reads Maynilad's official endpoints through that window. It costs nothing: no proxy, no CAPTCHA service, no new dependency.
+- `--dry-run` prints the outage, city and barangay counts and writes nothing. Without it, the script needs Redis credentials and updates `last-known-good-outages` only when the fetch returned usable rows.
+- `mergeSingleSourceSync()` replaces only Maynilad rows. Manila Water rows and its stored health stay exactly as they were, and a failed local fetch returns `shouldWrite: false`, so it can never overwrite a good snapshot.
+- Three offline tests cover the merge before the code existed (RED 3 failed, then GREEN 11/11). All five gates are green and ports 3000 to 3004 are closed.
 
 Pass 3 status, criterion by criterion:
 
