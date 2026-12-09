@@ -135,13 +135,18 @@ test('dashboard exposes Browse all cities and preserves fixtures mode', async ({
   await expect(browseLink).toBeVisible();
   await expect(browseLink).toHaveAttribute('href', '/cities?source=fixtures');
 
-  await browseLink.click();
-  // Wait for the history entry, not the load event: under two-worker contention the RSC
-  // navigation commits while subresources still keep `load` pending, which timed this test out.
-  await page.waitForURL(
-    (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
-    { waitUntil: 'commit' },
-  );
+  // A click that lands before hydration is silently lost on WebKit, so retry the click until the
+  // history entry appears. The URL predicate is the assertion; the loop only removes the timing race.
+  await browseLink.scrollIntoViewIfNeeded();
+  await expect(async () => {
+    await browseLink.click();
+    // Wait for the history entry, not the load event: under two-worker contention the RSC
+    // navigation commits while subresources still keep `load` pending, which timed this test out.
+    await page.waitForURL(
+      (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
+      { waitUntil: 'commit', timeout: 2_000 },
+    );
+  }).toPass({ timeout: 15_000 });
 
   expect(new URL(page.url()).pathname).toBe('/cities');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i);

@@ -11,9 +11,9 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 0-Adopt | none | Skill bundle, ignore hygiene, four memory files | COMPLETE |
 | 1 | `127.0.0.1:3001` | Per-source snapshot resilience + source-health UI | COMPLETE |
 | 2 | `127.0.0.1:3002` | Maynilad data recovery | COMPLETE |
-| 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | NOT STARTED |
+| 3 | `127.0.0.1:3003` | E2E, modern web and SEO polish | COMPLETE |
 
-Ports 3000 and 3001 are closed at this checkpoint. Only one dev server runs at a time.
+Ports 3000, 3001, 3002 and 3003 are all closed at this checkpoint. Only one dev server runs at a time.
 
 ## 2. Pass log
 
@@ -24,7 +24,7 @@ Ports 3000 and 3001 are closed at this checkpoint. Only one dev server runs at a
 | 2026-12-09 | 0-Adopt | COMPLETE | 101 skills in each skill tree, ignore and attributes hygiene, four memory files, gates green, no application code touched. |
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
-| — | 3 | NOT STARTED | Starts on `127.0.0.1:3003`. |
+| 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
 
 ## 3. Open defect
 
@@ -260,6 +260,72 @@ port 3001 -> http=000
 port 3002 -> http=000
 ```
 
-## 7. Next action
+## 7. Pass 3 verification evidence (verbatim)
 
-Xavi audits and commits the Pass 2 tree. Pass 3 starts on `127.0.0.1:3003`: Playwright desktop and mobile E2E, including the Maynilad degraded banner, then the modern web and SEO audits. Maynilad live data stays blocked until its WAF allows the runner; the product reports that state honestly.
+Gates, run in order on the final tree:
+
+```
+TYPECHECK=0
+LINT=0
+  > eslint . && node scripts/check-antislop.mjs
+  antislop: no violations in 84 file(s).
+  (eslint printed no findings: 0 errors, 0 warnings)
+TEST=0
+  Test Files  22 passed (22)
+       Tests  211 passed (211)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Compiled successfully in 2.5s
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (43.5s)
+```
+
+The 2 skips are a pre-existing `test.skip` in `tests/e2e/cities.spec.ts` (the accent-colour test). They are not new and no assertion was weakened.
+
+E2E history for this pass, in order: 63 passed/3 failed → 62/4 → 65/1 (all Mobile Safari) → 66 passed/0 failed after the scoped WebKit RSC filter.
+
+Live check on the production build:
+
+```
+npx next start -H 127.0.0.1 -p 3003 -> Ready in 911ms
+curl "http://127.0.0.1:3003/?source=fixtures" -> http=200
+curl "http://127.0.0.1:3003/?source=fixtures&health=unavailable" -> http=200
+served HTML contains: Maynilad live advisories are currently unavailable.
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; …
+X-Content-Type-Options: nosniff
+Cross-Origin-Opener-Policy: same-origin
+```
+
+Port teardown:
+
+```
+port 3000 -> http=000
+port 3001 -> http=000
+port 3002 -> http=000
+port 3003 -> http=000
+```
+
+Expected warning, present in build, E2E web server and the live server, harmless (no credentials loaded):
+
+```
+[Upstash Redis] The 'url'/'token' property is missing or undefined in your Redis config. … [repeated 12 times in the E2E run]
+```
+
+## 8. Backlog
+
+Pass 3.1 (Pending GitHub Actions Scrape Verification):
+
+- Push `main`, then read the `Scheduled Scrape` job log on GitHub Actions. It is the only place that can answer whether a GitHub-hosted runner passes Maynilad's WAF.
+- If the runner is allowed: confirm a real snapshot arrives, then confirm the healthy dashboard shows no banner.
+- If the runner is blocked: keep the degraded banner and record the 403 evidence in `ARCHITECTHANDOFF.md` Section A.3.
+
+Open follow-ups, not done in Pass 3:
+
+- JSON-LD structured data is blocked by the "no `dangerouslySetInnerHTML`" invariant. Needs a written exception before any markup is added.
+- `src/lib/seo/sitemap.ts` still writes `changeFrequency` and `priority`, which Google ignores.
+
+## 9. Next action
+
+Xavi audits and pushes the Pass 3 commit, then verifies the `Scheduled Scrape` GitHub Actions run (Pass 3.1). Maynilad live data stays blocked from this network until its WAF allows the runner; the product reports that state honestly.

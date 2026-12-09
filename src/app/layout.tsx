@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 
 import { Inter } from 'next/font/google';
@@ -22,6 +22,19 @@ export const metadata: Metadata = {
   title: 'TubigWatch',
   description: 'Metro Manila water outage tracker',
   manifest: '/manifest.json',
+  applicationName: 'TubigWatch',
+  openGraph: {
+    siteName: 'TubigWatch',
+    locale: 'en_PH',
+    type: 'website',
+  },
+};
+
+// Matches the body background in globals.css, so a mobile browser's chrome does not flash a
+// different colour while the page paints. Next 15 reads this from the viewport export only.
+export const viewport: Viewport = {
+  themeColor: '#f8fafc',
+  colorScheme: 'light',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

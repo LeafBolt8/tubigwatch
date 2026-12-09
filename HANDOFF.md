@@ -69,6 +69,7 @@ Then stop and wait for Xavi. Do not try a third variation.
 | 2026-12-09 | 0-Adopt | none | Curated skill bundle installed (101 skills in each of `.agents/skills` and `.claude/skills`), ignore and attributes hygiene added, four memory files written, gates re-run. No application code touched. Committed as anchor `2c7ffb7`. |
 | 2026-12-09 | 1 | 3001 | Sources: `normalizeOutages` is idempotent; `mergeSnapshot` carries forward a blocked source's fresh rows and reports per-source health; `/api/outages` untouched; source-health banner added. Gates green, live `http=200` on `/?source=fixtures`, ports torn down to `http=000`. |
 | 2026-12-09 | 2 | 3002 | Maynilad dual transport: `WafBlockedError` detection, one lazily opened Playwright session per run reused across all endpoints and cursors, `browserFactory` injection (`null` = fetch-only), Playwright Chromium install step in the scrape workflow. Six new offline tests, 30 existing tests untouched. Gates green, live `http=200`, ports 3000/3001/3002 all `http=000`. Live scrape still blocked: Maynilad answers 403 to every `/wp-json/interruptions/*` route even inside a cleared browser. |
+| 2026-12-09 | 3 | 3003 | Source-health E2E suite (`tests/e2e/source-health.spec.ts`, 5 tests × 2 projects) plus a fixtures-only health hook so the banner renders in a real browser for the first time. Accessibility: banner `<h2>` removed, `role="status"` kept. Metadata: root OG block plus `viewport.themeColor`/`colorScheme`. E2E gate 0 (66 passed, 2 skipped, 0 failed). Gates green, live `http=200` on `/?source=fixtures` and `?health=unavailable`, ports 3000/3001/3002/3003 all `http=000`. |
 
 ## 7. What the next executor must know first
 
@@ -78,4 +79,6 @@ Then stop and wait for Xavi. Do not try a third variation.
 - `.agents/**` and `.claude/**` are gitignored and excluded from TypeScript, ESLint and Vitest. Do not add them back into any include path.
 - `vitest.config.ts` sets `oxc: { jsx: { runtime: 'automatic' } }`. Vitest 5 (Vite 8) ignores tsconfig `jsx: preserve`, so a test that renders a `.tsx` component fails without it. Do not remove that line.
 - `npm test` also runs the anti-slop guardrail's own suite; a broken guardrail fails CI. `.agents` and `.claude` are in the walker's ignore set, so the file count stays around 83.
+- Playwright browser binaries are not installed by `npm ci`. Before `npm run e2e` on a fresh machine run `npx playwright install chromium webkit`; without WebKit every Mobile Safari test fails with `browserType.launch: Executable doesn't exist at ...\webkit-2370\Playwright.exe`.
+- The design guideline skill folder is `web-design-guidelines`, not `vercel-web-design-guidelines`. Read `.claude/skills/web-design-guidelines/references/command.md` for the rules.
 - Do not commit until Xavi audits the tree. Commits stay local; never `git push`.

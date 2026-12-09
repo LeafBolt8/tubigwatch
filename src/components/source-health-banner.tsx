@@ -65,12 +65,14 @@ export default function SourceHealthBanner({ sourceStatus }: { sourceStatus?: So
   if (notes.length === 0) return null;
 
   return (
-    <section
+    // A div, not a section: the dashboard renders this above its only h1, so a heading here would
+    // break the page's heading order. role="status" already gives it a polite live region.
+    <div
       role="status"
       aria-live="polite"
       className="mb-6 rounded border border-amber-300 bg-amber-50 px-4 py-3 text-zinc-900"
     >
-      <h2 className="text-base font-semibold">Some advisory feeds need attention</h2>
+      <p className="text-base font-semibold">Some advisory feeds need attention</p>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         {notes.map((note) => (
           <li key={note.text}>
@@ -79,6 +81,6 @@ export default function SourceHealthBanner({ sourceStatus }: { sourceStatus?: So
           </li>
         ))}
       </ul>
-    </section>
+    </div>
   );
 }

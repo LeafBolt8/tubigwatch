@@ -25,6 +25,41 @@ type PageData = {
 
 
 
+/**
+ * Test-only health map for fixtures mode. Fixtures mode stores no snapshot, so the degraded and
+ * unavailable banner states could not be seen in a browser at all. The timestamps are fixed so the
+ * rendered text is the same on every run, and this value is only ever attached in fixtures mode.
+ */
+function fixtureSourceStatus(kind: 'degraded' | 'unavailable'): SourceHealthMap {
+  const lastAttemptAt = Date.UTC(2026, 11, 9, 2, 0, 0);
+  const lastSuccessAt = Date.UTC(2026, 11, 8, 22, 0, 0);
+  return {
+    maynilad:
+      kind === 'degraded'
+        ? {
+            status: 'degraded',
+            outageCount: 0,
+            lastSuccessAt,
+            lastAttemptAt,
+            preservedStale: true,
+            error: 'browser fetch returned 403',
+          }
+        : {
+            status: 'unavailable',
+            outageCount: 0,
+            lastSuccessAt,
+            lastAttemptAt,
+            error: 'browser fetch returned 403',
+          },
+    manila_water: {
+      status: 'ok',
+      outageCount: outageFixtures.length,
+      lastSuccessAt: lastAttemptAt,
+      lastAttemptAt,
+    },
+  };
+}
+
 function freshnessNote(freshness: PageData['freshness'], sourceErrors: Array<string>): string | null {
   if (freshness === 'fresh') return null;
   return sourceErrors.length > 0 ? sourceErrors.join('; ') : freshness;
@@ -35,6 +70,11 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
   const sourceParam = typeof searchParams.source === 'string' ? searchParams.source : undefined;
 
   const isFixtures = sourceParam === 'fixtures';
+  const healthParam = typeof searchParams.health === 'string' ? searchParams.health : undefined;
+  const fixtureHealth =
+    isFixtures && (healthParam === 'degraded' || healthParam === 'unavailable')
+      ? fixtureSourceStatus(healthParam)
+      : undefined;
 
   let pageData: PageData;
   if (isFixtures) {
@@ -44,6 +84,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       freshness: 'fresh',
       sourceErrors: ['fixtures mode — not live data'],
       truncated: false,
+      ...(fixtureHealth ? { sourceStatus: fixtureHealth } : {}),
     };
   } else if (DEV && process.env.GEMINI_API_KEY === undefined) {
     pageData = {
@@ -96,7 +137,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
         </div>
       )}
 
-      <Suspense fallback={<p>Loading...</p>}>
+      <Suspense fallback={<p>Loading…</p>}>
         <Dashboard
           outages={outages}
           sourceErrors={sourceErrors}

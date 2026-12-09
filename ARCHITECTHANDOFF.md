@@ -58,6 +58,8 @@ Consequence in `scripts/scrape.ts`:
 
 Root cause in one sentence: a per-source partial failure is not modelled anywhere between ingestion and Redis, so a blocked Maynilad source is indistinguishable from "Maynilad has no outages".
 
+Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&per_page=3`): **403**, `content-type: text/html`, 5630 bytes on a plain fetch and 5859 bytes inside Chromium holding `cf_clearance`, body `<title>Just a moment...</title>`. The homepage answers **200 inside Chromium** (403 on a plain fetch), but `#advisory-table` and `#emergency_sched` are absent and the DOM holds **0** `<tr>` elements. So the public page is not a usable fallback either: there is no table to parse. Only `/wp-json/` (the route index) answers 200.
+
 ### A.4 Rolling-wave roadmap
 
 | Pass | Port | Scope |
@@ -371,6 +373,19 @@ Pass 2 completion snapshot (2026-12-09):
 - Live check on the production build: `http=200` on `127.0.0.1:3002/?source=fixtures` with CSP, `nosniff` and COOP present; ports 3000, 3001 and 3002 all `http=000` after teardown.
 - Live scraper check (`maxPages: 2`): `freshness: unavailable`, 0 outages, 0 pages, all three endpoints `fetch-error` with `browser fetch ... returned 403`. The fallback opened once and was reused, and the failure degraded cleanly.
 - Open risk: Maynilad data still does not arrive from this network. Pass 3 continues to show the degraded banner, which is the honest state; recovery now depends on Maynilad's WAF, not on this code.
+
+Pass 3 completion snapshot (2026-12-09):
+
+- Commit recorded in `STATUS.md`. Touched: `tests/e2e/source-health.spec.ts` (new, 5 tests), `tests/e2e/cities.spec.ts`, `src/app/(home)/page.tsx`, `src/app/layout.tsx`, `src/components/source-health-banner.tsx`, and the four memory docs.
+- Skill folder name: the design guideline skill is **`web-design-guidelines`** (Vercel Web Interface Guidelines, rules in `references/command.md`). There is no `vercel-web-design-guidelines` folder; do not look for one.
+- The banner is visible to a browser for the first time. `?source=fixtures&health=degraded|unavailable` attaches a fixed health map with fixed timestamps in `(home)/page.tsx`, fixtures mode only, so the component renders without Redis.
+- Accessibility fix: the banner was `<section>` + `<h2>`, which put an `h2` above the only `h1`. It is now a `<div role="status">` with a `<p>` that carries the emphasis. `/` renders exactly one `h1`.
+- Metadata: `layout.tsx` gained `viewport.themeColor = '#f8fafc'` (matches the body background), `colorScheme: 'light'`, and root Open Graph `siteName`, `locale: 'en_PH'`, `type`, plus `applicationName`. Canonicals, OG/Twitter tags, `/sitemap.xml`, `/robots.txt`, `lang="en"`, one `main` per page and focus-visible rings were already correct and were left alone.
+- E2E: Mobile Safari needed `npx playwright install webkit` once; before that every Mobile Safari test failed with "Executable doesn't exist". The navigation test skips exactly one console line, the handled Next.js WebKit RSC prefetch fallback (`^Failed to fetch RSC payload for .+\. Falling back to browser navigation\.`), only when `browserName === 'webkit'`. Every other console error and every uncaught `pageerror` still fails the test.
+- Gates: typecheck 0, lint 0 (0 problems), test 0 (211 Vitest in 22 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed across Desktop Chrome and Mobile Safari). The 2 skips are a pre-existing `test.skip` in `cities.spec.ts`.
+- Live check: `npx next start -H 127.0.0.1 -p 3003` answered `http=200` on `/?source=fixtures` and on `/?source=fixtures&health=unavailable`, with CSP, `nosniff` and COOP present, and the unavailable copy in the served HTML. Ports 3000, 3001, 3002 and 3003 then all `http=000`.
+- Follow-ups, not done in Pass 3: (1) No JSON-LD was added, because the repository invariant forbids `dangerouslySetInnerHTML` anywhere and JSON-LD needs a `<script type="application/ld+json">`. Adding structured data needs a written exception to that invariant first. (2) `src/lib/seo/sitemap.ts` still sets `changeFrequency` and `priority`, which Google ignores; the file was outside the Pass 3 scope.
+- Next operator check: push `main` and watch the GitHub Actions `Scheduled Scrape` job. Whether a GitHub-hosted runner passes Maynilad's WAF is still unverified, and only that job can answer it.
 
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 

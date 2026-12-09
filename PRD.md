@@ -66,6 +66,8 @@ CI:
 
 ## 6. Acceptance criteria
 
+Status after Pass 3 (2026-12-09): all three passes are implemented and their gates are green on a local commit; the one criterion still open is live Maynilad data, which depends on a GitHub Actions runner passing the WAF, not on code.
+
 Pass 1 (`127.0.0.1:3001`):
 
 - A failing test reproduces the lost-Maynilad-rows case before the fix, and passes after it.
@@ -86,3 +88,13 @@ Pass 3 (`127.0.0.1:3003`):
 - Playwright suite covers desktop and mobile, including Maynilad healthy and degraded banners.
 - SEO checks pass on `/city/*`, `/barangay/*`, `/cities`, `/robots.txt`, `/sitemap.xml`.
 - All five gates green; last dev server stopped with `http=000` proven.
+
+Pass 3 status, criterion by criterion:
+
+- Desktop and mobile: **met**. `Desktop Chrome` and `Mobile Safari` projects both run the suite; the last run is 66 passed, 2 skipped, 0 failed. The 2 skips are a pre-existing `test.skip`, not a new gap.
+- Degraded banner: **met**. `?source=fixtures&health=degraded` shows the unreachable copy, the last confirmed time in Manila time and the `browser fetch returned 403` reason, in both projects, at 320 px without horizontal scroll.
+- Healthy banner: **met for the fixture state**. `?source=fixtures` (both sources `ok`) renders no banner. The banner has still never rendered from a real Maynilad success, because no success has happened yet.
+- SEO checks: **met** for `/cities`, `/city/*`, `/barangay/*`, `/robots.txt` and `/sitemap.xml` — self-referencing canonicals, one `h1`, one `main`, `lang="en"`, OG and Twitter tags present in the server HTML.
+- JSON-LD: **not done**. The repository invariant forbids `dangerouslySetInnerHTML`, which is how a JSON-LD block would be emitted. This needs a written exception first; it is not a Pass 3 regression.
+- All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0, build 0, e2e 0; ports 3000 to 3003 all `http=000`.
+- Live Maynilad recovery: **pending**. Maynilad still answers 403 to every `/wp-json/interruptions/*` route and to `/wp/v2/posts` from this network, inside a real browser too. The product reports `unavailable`, which is honest. Verification must come from a GitHub Actions runner (`Scheduled Scrape`), which has not run yet.
