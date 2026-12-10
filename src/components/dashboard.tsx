@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { getClosestCity } from '@/lib/utils/geo';
 import { cleanBarangayName } from '@/lib/utils/barangay-name';
 import { cityKey } from '@/lib/utils/barangay-geo';
+import { canonicalCityLabels } from '@/lib/utils/city-canonical';
 import { splitCityLabels } from '@/lib/utils/city-name';
 import { syncPushSubscription } from '@/lib/utils/push-sync';
 import { computeStatus } from '@/lib/utils/outage-status';
@@ -270,8 +271,11 @@ export default function Dashboard({
 
     if (cityParam) {
       const targetCity = cityKey(cityParam);
+      // Canonical labels, so a pin on "Binangonan, Rizal" also finds a row spelled "Binganonan".
       const matchesCity = outage.affectedAreas.some((area) =>
-        area.barangays.some((b) => b.city && cityKey(b.city) === targetCity),
+        area.barangays.some(
+          (b) => b.city && canonicalCityLabels(b.city).some((label) => cityKey(label) === targetCity),
+        ),
       );
       if (!matchesCity) return false;
     }

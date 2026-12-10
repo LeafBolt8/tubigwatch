@@ -102,8 +102,8 @@ describe('buildCityDirectory', () => {
     expect(directory).toHaveLength(1);
     expect(directory[0]?.cityKey).toBe('caloocan');
     expect(directory[0]?.activeCount).toBe(2);
-    // The newest row supplies the display label, the tie-break only applies within one start time.
-    expect(directory[0]?.city).toBe('Caloocan City');
+    // The display label is canonical, so a row written as "Caloocan City" still reads "Caloocan".
+    expect(directory[0]?.city).toBe('Caloocan');
   });
 
   it('picks the shorter label when one row carries both spellings of a city', () => {

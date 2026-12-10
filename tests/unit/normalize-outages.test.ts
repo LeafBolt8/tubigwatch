@@ -658,9 +658,10 @@ describe('compound city labels', () => {
     const byCity = new Map(directory.map((entry) => [entry.city, entry]));
 
     expect(directory).toHaveLength(2);
-    expect([...byCity.keys()].sort()).toEqual(['Pasig', 'Taguig City']);
+    // Canonical labels: the directory drops the "City" word it does not need (Pass 3.3).
+    expect([...byCity.keys()].sort()).toEqual(['Pasig', 'Taguig']);
     expect(byCity.get('Pasig')?.activeCount).toBe(1);
-    expect(byCity.get('Taguig City')?.activeCount).toBe(1);
+    expect(byCity.get('Taguig')?.activeCount).toBe(1);
     expect(byCity.has('Pasig & Taguig City')).toBe(false);
   });
 });

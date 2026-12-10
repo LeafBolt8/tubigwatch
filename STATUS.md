@@ -18,6 +18,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.2.2 | none | Maynilad `colspan=7` empty-state rows count as a valid 0-outage read | COMPLETE |
 | 3.2.3 | none | Maynilad empty-state `colspan` matched to each endpoint's own column count | COMPLETE |
 | 3.2.4 | none | `parse-html-table.ts` resets `lastIndex` before each row scan | COMPLETE |
+| 3.3 | none | Canonical city labels: compound split, typo aliases, `/cities` history dedupe | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -31,6 +32,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-10 | 3.3 | COMPLETE | `/cities` listed 23 rows for 21 real cities. New `src/lib/utils/city-canonical.ts` holds one display name per LGU plus two aliases (`Binganonan` → `Binangonan, Rizal`, `Montalban` → `Rodriguez, Rizal`). `canonicalCityLabels()` splits a compound label, copies its trailing province onto each part and folds diacritics, so `Angono and Binangonan, Rizal` becomes two cities, `Paranaque` becomes `Parañaque`, and `Morong` becomes `Morong, Rizal`. Wired into the city directory, the city page matcher, the sitemap, the dashboard city filter, `mergeSnapshot` and `archiveOutages`. RED 3 failed / 14 passed → GREEN 17/17. Five gates green, ports 3000–3004 closed. No Redis write and no browser launch. |
 | 2026-12-10 | 3.2.4 | COMPLETE | `parse-html-table.ts` keeps module-level `/g` regexes. A thrown `ParseError` left `TR_RE.lastIndex` mid-scan, so the next parse started partway into its input and returned fewer rows or none, with no error. `collectRows` now sets `TR_RE.lastIndex = 0` and `TD_RE.lastIndex = 0` at entry, and `parseHtmlTable` resets `TH_RE.lastIndex` before the header scan. New `tests/unit/parse-html-table.test.ts` proves it: a malformed table throws, then a valid two-row table parses in full with no resync call. The `resyncParser()` workaround is removed from `maynilad.test.ts`. RED 2 failed / 42 passed → GREEN 44/44. Five gates green (the first e2e run had one flaky map-popup failure that passed alone and in the re-run), ports 3000–3004 closed. No live request and no Redis write. |
 | 2026-12-10 | 3.2.3 | COMPLETE | The `rotational` table has six columns and its live empty-state row is `<td colspan='6' align='center'>None</td>`, so the seven-column rule reported `row 1 has 1 cells, expected 6`. `isEmptyStateFragment(fragment, expectedColumns)` now takes the endpoint's own column count (`TABLE_COLUMNS`: 6 for rotational, 7 for emergency and scheduled). Three new tests: the rotational empty row reads clean with zero errors, a `colspan=6` row on the seven-column emergency table still errors, and a one-cell rotational row without the span still errors. RED 3 failed / 40 passed → GREEN 43/43. Five gates green, ports 3000–3004 closed. No live request and no Redis write. |
 | 2026-12-09 | 3.2.2 | COMPLETE | The live 0-outage answer (`data-max="0"` and one `colspan=7` cell reading `None` or `No scheduled interruptions found.`) is now a clean read with zero rows. `isEmptyStateFragment()` in `maynilad.ts` checks the span and the wording; all other rows keep the strict seven-cell rule. A 0-row read with no errors now gives Maynilad health `ok`, a new `lastSuccessAt` and no stale rows. Four new tests plus a 0-row merge test, RED 2 failed → GREEN 52/52. Five gates green, ports 3000–3004 closed. No live request was made. |
@@ -577,9 +579,59 @@ The first e2e run failed one test, `[Desktop Chrome] smoke.spec.ts:72 map popup 
 
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server was left running, no visible browser window and no Redis write during this pass.
 
+## 7.7 Pass 3.3 verification evidence (verbatim)
+
+RED, `npx vitest run tests/unit/city-canonical.test.ts`, before `src/lib/utils/city-canonical.ts` existed:
+
+```
+Error: Cannot find package '@/lib/utils/city-canonical' imported from C:/Projects/tubigwatch/tests/unit/city-canonical.test.ts
+ Test Files  1 failed (1)
+      Tests  no tests
+```
+
+After the first implementation attempt, three tests still failed for real reasons:
+
+```
+ FAIL  tests/unit/city-canonical.test.ts > buildCityDirectory legacy archive cleanup > merges the typo and the compound row into Binangonan, Rizal
+AssertionError: expected 'binangonan-rizal' to be 'binangonan'
+ FAIL  tests/unit/city-canonical.test.ts > buildCityDirectory legacy archive cleanup > lists each Metro Manila city once under its canonical label
+AssertionError: expected [ 'Angono, Rizal', …(20) ] to include 'Parañaque'
+      Tests  3 failed | 14 passed (17)
+```
+
+The third failure was `canonicalCityLabel('Paranaque')`. Root cause: `cityKey()` deletes a character it cannot fold, so `cityKey('Parañaque')` is `paraaque` and `cityKey('Paranaque')` is `paranaque`; the two spellings could never meet. Fixed with `canonicalKey()`, which folds the diacritic before calling `cityKey()`. The `slug` field also now uses `citySlug()` instead of `slugify()`, so an entry slug is the `/city/[slug]` URL and not `antipolo-rizal`.
+
+GREEN:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 86 file(s).
+     (0 errors, 0 warnings)
+TEST=0
+  Test Files  26 passed (26)
+       Tests  257 passed (257)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (44.1s)
+```
+
+The targeted file `npx vitest run tests/unit/city-canonical.test.ts` reported `Tests 17 passed (17)`.
+
+Two existing display assertions changed with the canonical labels; both stay as strict as before and only follow the requested naming: `city-directory.test.ts` now expects `Caloocan` where it expected `Caloocan City`, and `normalize-outages.test.ts` now expects directory keys `['Pasig', 'Taguig']` where it expected `['Pasig', 'Taguig City']`. Both keep the same entry count and the same outage counts.
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server was started, no visible browser window opened and no Redis write made during this pass.
+
 ## 8. Backlog
 
 The `parse-html-table.ts` `lastIndex` bug from Pass 3.2.3 is fixed in Pass 3.2.4, and its `resyncParser()` test workaround is gone.
+
+The city-name defects behind the 23-row `/cities` page are fixed in Pass 3.3: compound labels split, the `Binganonan` typo and the `Montalban` old name resolve, and the directory, city page, sitemap and dashboard filter all read canonical labels. Existing Redis rows need no rewrite.
+
+Still open: `getCityCoords()` keeps no coordinate for `Binangonan`, `Morong`, `Baras`, `Cardona`, `Jalajala` or `Teresa`, so a map hand-off from one of those cities has no pin. The canonical table deliberately stays out of `CITY_COORDS`, because two e2e tests rely on an unknown `binangonan` slug answering 404.
 
 Pass 3.2 is done offline; the headed run is still unproven:
 
@@ -602,4 +654,4 @@ Open follow-ups, not done in Pass 3:
 
 ## 9. Next action
 
-Xavi audits and pushes the Pass 3 and Pass 3.1 commits, then verifies the `Scheduled Scrape` GitHub Actions run. Maynilad live data stays blocked from this network until its WAF allows the runner; when the direct feed is blocked, the scrape now tries the search-grounded fallback before it falls back to carry-forward. The product reports that state honestly.
+Xavi audits and pushes the Pass 3.3 commit (and the earlier ones), checks `/cities` on the deployed site for 21 rows, then verifies the `Scheduled Scrape` GitHub Actions run. Maynilad live data stays blocked from this network until its WAF allows the runner; when the direct feed is blocked, the scrape now tries the search-grounded fallback before it falls back to carry-forward. The product reports that state honestly.

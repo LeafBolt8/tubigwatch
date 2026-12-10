@@ -1,6 +1,7 @@
 import { Redis } from '@upstash/redis';
 
 import { OutageSchema, type Outage } from '@/lib/schemas/outage';
+import { canonicalizeOutageCities } from '@/lib/utils/city-canonical';
 import { dedupById } from '@/lib/utils/dedup';
 
 const redis = new Redis({
@@ -43,7 +44,8 @@ export async function archiveOutages(newOutages: Outage[]): Promise<void> {
   }
 
   const historical = parsed.success ? parsed.data : [];
-  const merged = dedupById<Outage>([...newOutages, ...historical]).sort(
+  // Write-time canonicalisation: new rows never add a typo or an unsuffixed town to the archive.
+  const merged = dedupById<Outage>([...canonicalizeOutageCities(newOutages), ...historical]).sort(
     (a, b) => startsAtTime(b) - startsAtTime(a),
   );
 

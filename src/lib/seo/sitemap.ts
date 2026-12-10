@@ -2,7 +2,8 @@ import type { MetadataRoute } from 'next';
 
 import type { Outage } from '@/lib/schemas/outage';
 import { listBarangayLocations } from '@/lib/utils/barangay-slug';
-import { citySlug, isProvinceOnly, splitCityLabels } from '@/lib/utils/city-name';
+import { canonicalCityLabels } from '@/lib/utils/city-canonical';
+import { citySlug, isProvinceOnly } from '@/lib/utils/city-name';
 
 /**
  * Builds the sitemap from the rows the site can actually render. Every entry points at a dynamic
@@ -27,7 +28,7 @@ export function buildSitemap(
     for (const area of outage.affectedAreas) {
       for (const barangay of area.barangays) {
         if (!barangay.city) continue;
-        for (const label of splitCityLabels(barangay.city)) {
+        for (const label of canonicalCityLabels(barangay.city)) {
           if (isProvinceOnly(label)) continue;
           cities.add(citySlug(label));
         }

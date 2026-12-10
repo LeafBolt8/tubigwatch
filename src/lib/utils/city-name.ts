@@ -1,6 +1,7 @@
 import type { Outage } from '@/lib/schemas/outage';
 
 import { cityKey } from './barangay-geo';
+import { canonicalCityLabels } from './city-canonical';
 import { CITY_COORDS } from './geo';
 import { slugify } from './slugify';
 
@@ -122,7 +123,8 @@ export function rawCityLabelsInOutages(outages: Outage[]): string[] {
 
   const add = (value: string | undefined) => {
     if (!value) return;
-    for (const label of splitCityLabels(value)) {
+    // Canonical labels, so an archived typo or compound row matches the city page it belongs to.
+    for (const label of canonicalCityLabels(value)) {
       const key = label.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);

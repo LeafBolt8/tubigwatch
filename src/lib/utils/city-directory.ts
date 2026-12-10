@@ -1,10 +1,10 @@
 import type { Outage } from '@/lib/schemas/outage';
 
 import { cityKey } from './barangay-geo';
-import { isProvinceOnly, splitCityLabels } from './city-name';
+import { canonicalCityLabels } from './city-canonical';
+import { citySlug, isProvinceOnly } from './city-name';
 import { dedupById } from './dedup';
 import { computeStatus } from './outage-status';
-import { slugify } from './slugify';
 
 export type CityDirectoryEntry = {
   city: string;
@@ -48,7 +48,8 @@ function cityLabelsFor(outage: Outage): string[] {
 
   const add = (value: string | undefined) => {
     if (!value) return;
-    for (const label of splitCityLabels(value)) {
+    // Canonical labels are what merge a legacy typo or an unsuffixed town into its own city row.
+    for (const label of canonicalCityLabels(value)) {
       if (!isProvinceOnly(label)) labels.add(label);
     }
   };
@@ -131,7 +132,8 @@ export function buildCityDirectory(outages: Outage[], now: Date): CityDirectoryE
     entries.push({
       city,
       cityKey: key,
-      slug: slugify(city),
+      // `citySlug`, not `slugify`: the entry slug must be the /city/[slug] URL, not "antipolo-rizal".
+      slug: citySlug(city),
       activeCount,
       scheduledCount,
       lastOutageAt,

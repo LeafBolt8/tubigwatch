@@ -268,6 +268,8 @@ Manila Water (`src/lib/ingestion/manila-water.ts`):
 - Native scraper against an unadvertised AWS API. Parses compound barangay strings and strips noise phrases such as "Parts of" and "all its lateral streets".
 - Returns `{ outages }` and is called by `scripts/scrape.ts`.
 
+City labels go through `src/lib/utils/city-canonical.ts` (Section D.6) before any consumer groups or links them.
+
 Supporting modules: `barangay-normalize.ts` (389-entry barangay dictionary plus city unification), `parse-html-table.ts`, `parse-maynilad.ts`, `row-to-partial-outage.ts`, `gemini.ts` and `gemini-schema.ts` (not imported by the live reader path), and `__fixtures__/outages.ts` for demo data.
 
 ### D.3 Redis keys
@@ -322,7 +324,20 @@ UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when
 
 Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. The transport is correct and tested offline; whether Maynilad's WAF lets a GitHub Actions runner through is unverified.
 
-### D.6 Route map (19 routes in the last `next build`)
+### D.6 City canonicalisation (Pass 3.3)
+
+`src/lib/utils/city-canonical.ts` is the single source of truth for city labels.
+
+- `CANONICAL_CITIES` lists one display name per LGU: the Metro Manila cities with no "City" word (except already-canonical `Quezon City` and `Cavite City`), the Rizal towns with `, Rizal`, and the Cavite cities.
+- `ALIASES` holds the two spellings no rule can derive: `binganonan` → `Binangonan, Rizal`, `montalban` → `Rodriguez, Rizal`.
+- `canonicalKey()` folds diacritics before `cityKey()`, because `cityKey()` deletes a character it cannot fold, so `Parañaque` and `Paranaque` would otherwise not meet.
+- `canonicalCityLabel(label)` maps one label; an unknown label is returned unchanged, so a new city is still listed.
+- `canonicalCityLabels(raw)` splits `;`, `&` and `and` (only when the first side is a city), copies a trailing province onto the parts that omit it, canonicalises each part and dedupes. `Angono and Binangonan, Rizal` → `['Angono, Rizal', 'Binangonan, Rizal']`; `Portions of Brgy. X and Y` stays one label.
+- `canonicalizeOutageCities(outages)` rewrites the row city and every barangay city in the compound form `normalizeOutages` already uses.
+
+Read-time callers: `buildCityDirectory` (`/cities`), `rawCityLabelsInOutages` (so `/city/[slug]` and `outageAffectsCity` match a legacy typo or compound row), `buildSitemap`, and the dashboard city filter. Write-time callers: `mergeSnapshot` (the snapshot and the archive) and `archiveOutages` (the archive). Existing Redis rows need no rewrite: the read path canonicalises them on every render.
+
+### D.7 Route map (19 routes in the last `next build`)
 
 | Route | Type |
 |---|---|

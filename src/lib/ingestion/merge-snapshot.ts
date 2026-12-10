@@ -22,6 +22,7 @@ import {
   type ConcessionaireHealth,
   type SourceHealthMap,
 } from '@/lib/schemas/source-health';
+import { canonicalizeOutageCities } from '@/lib/utils/city-canonical';
 import { normalizeOutages } from '@/lib/utils/normalize-outages';
 
 export type SourceInput = {
@@ -284,7 +285,12 @@ export function mergeSnapshot(input: MergeSnapshotInput): MergeSnapshotResult {
     manila_water: manilaWaterResult.health,
   };
 
-  const mergedRaw = [...mayniladResult.rows, ...manilaWaterResult.rows];
+  // Canonical city labels before the per-city normalisation, so the snapshot and the archive both
+  // store one spelling per city.
+  const mergedRaw = canonicalizeOutageCities([
+    ...mayniladResult.rows,
+    ...manilaWaterResult.rows,
+  ]);
   const outages = normalizeOutages(mergedRaw);
 
   const carriedIds = [
