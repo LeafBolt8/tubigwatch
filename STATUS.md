@@ -16,6 +16,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`) | COMPLETE |
 | 3.2.1 | none | Headed clearance fix and pre-flight Redis check | COMPLETE |
 | 3.2.2 | none | Maynilad `colspan=7` empty-state rows count as a valid 0-outage read | COMPLETE |
+| 3.2.3 | none | Maynilad empty-state `colspan` matched to each endpoint's own column count | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -29,6 +30,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-10 | 3.2.3 | COMPLETE | The `rotational` table has six columns and its live empty-state row is `<td colspan='6' align='center'>None</td>`, so the seven-column rule reported `row 1 has 1 cells, expected 6`. `isEmptyStateFragment(fragment, expectedColumns)` now takes the endpoint's own column count (`TABLE_COLUMNS`: 6 for rotational, 7 for emergency and scheduled). Three new tests: the rotational empty row reads clean with zero errors, a `colspan=6` row on the seven-column emergency table still errors, and a one-cell rotational row without the span still errors. RED 3 failed / 40 passed → GREEN 43/43. Five gates green, ports 3000–3004 closed. No live request and no Redis write. |
 | 2026-12-09 | 3.2.2 | COMPLETE | The live 0-outage answer (`data-max="0"` and one `colspan=7` cell reading `None` or `No scheduled interruptions found.`) is now a clean read with zero rows. `isEmptyStateFragment()` in `maynilad.ts` checks the span and the wording; all other rows keep the strict seven-cell rule. A 0-row read with no errors now gives Maynilad health `ok`, a new `lastSuccessAt` and no stale rows. Four new tests plus a 0-row merge test, RED 2 failed → GREEN 52/52. Five gates green, ports 3000–3004 closed. No live request was made. |
 | 2026-12-09 | 3.2.1 | COMPLETE | Headed mode no longer trusts the cached homepage. It opens the protected `emergency` route, polls the visible body until it is real JSON, and caches that first body. In-page fetch falls back to a top-level `page.goto` on 403/503 or non-JSON. Automation flags are hidden and the launch tries Edge, Chrome, then bundled Chromium. Redis credentials are checked before a window opens. Nine offline tests, RED 9 failed → GREEN 45/45. Five gates green, ports 3000–3004 closed. The live headed run is still unproven. |
 | 2026-12-09 | 3.2 | COMPLETE | Local headed-browser sync: `npm run sync:maynilad` opens a visible browser, clears the Cloudflare challenge once, and reads the official Maynilad endpoints. `mergeSingleSourceSync()` replaces only Maynilad rows and keeps Manila Water intact; a failed fetch writes nothing. Three new offline tests (RED 3 failed → GREEN 11/11). Five gates green, ports 3000–3004 closed, no dev server started, local commit only (no push). The headed run itself was not executed. |
@@ -503,7 +505,44 @@ E2E=0
 
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server and no visible browser window were opened during this pass.
 
+## 7.5 Pass 3.2.3 verification evidence (verbatim)
+
+RED before the parser change, `npx vitest run tests/unit/maynilad.test.ts`, exit 0 with 3 failed:
+
+```
+ FAIL  tests/unit/maynilad.test.ts > fetchMayniladOutages (empty state) > the rotational colspan=6 "None" row is a clean 0-outage read
+AssertionError: expected [ Array(1) ] to deeply equal []
++   "rotational: parse error on https://www.mayniladwater.com.ph/wp-json/interruptions/rotational: row 1 has 1 cells, expected 6",
+ Test Files  1 failed (1)
+      Tests  3 failed | 40 passed (43)
+```
+
+The other two failures were the two strictness tests, poisoned by the shared parser state described in Section 8.
+
+GREEN:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 85 file(s).
+TEST=0
+  Test Files  24 passed (24)
+       Tests  239 passed (239)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (43.1s)
+```
+
+The targeted file `npx vitest run tests/unit/maynilad.test.ts` reported `Tests 43 passed (43)`.
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server, no visible browser window and no Redis write during this pass.
+
 ## 8. Backlog
+
+Known bug, not fixed (outside the pass's scope): `parse-html-table.ts` keeps module-level `/g` regexes (`TR_RE`, `TD_RE`, `TH_RE`). A thrown `ParseError` leaves `TR_RE.lastIndex` mid-scan, so the next parse starts partway into its input and can find no rows instead of failing. In the live path one bad endpoint can therefore hide the next endpoint's rows. The tests work around it with `resyncParser()`; the fix is to reset `lastIndex` at the start of `collectRows`.
 
 Pass 3.2 is done offline; the headed run is still unproven:
 

@@ -318,11 +318,16 @@ function readDataPage(fragment: string): number {
  *
  * When Maynilad has nothing to publish it still returns the full table, but the only row holds one
  * cell that spans every column, e.g. `<td colspan='7' align='center'>None</td>` on emergency and
- * `<td colspan="7">No scheduled interruptions found.</td>` on scheduled. That row has one cell, so
- * the strict seven-cell check below would report a calm day as a schema failure and turn a good
- * read into `unavailable`. It is skipped here instead; every other row keeps the strict check.
+ * scheduled, and `<td colspan='6' align='center'>None</td>` on rotational. That row has one cell,
+ * so the strict cell-count check would report a calm day as a schema failure and turn a good read
+ * into `unavailable`. It is skipped here instead; every other row keeps the strict check.
  */
-const TABLE_COLUMNS = 7;
+/** Columns each table declares: rotational has no `To` column. */
+const TABLE_COLUMNS: Record<MayniladEndpoint, number> = {
+  emergency: 7,
+  scheduled: 7,
+  rotational: 6,
+};
 const CELL_RE = /<td\b([^>]*)>([\s\S]*?)<\/td>/gi;
 const COLSPAN_RE = /colspan\s*=\s*["']?\s*(\d+)/i;
 /** Empty-state wording, matched on the normalized cell text only. */
@@ -336,15 +341,17 @@ function normalizeCellText(html: string): string {
 /**
  * True when the fragment is the empty state: a single cell spanning the whole table and carrying
  * an empty-state phrase. A one-cell row without that span, or with other text, stays an error.
+ * `expectedColumns` is the column count of the endpoint's own table, so a six-column span on a
+ * seven-column table is still a schema change rather than an empty day.
  */
-export function isEmptyStateFragment(fragment: string): boolean {
+export function isEmptyStateFragment(fragment: string, expectedColumns: number): boolean {
   CELL_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CELL_RE.exec(fragment)) !== null) {
     const span = COLSPAN_RE.exec(match[1] ?? '');
     if (!span) continue;
     const columns = Number.parseInt(span[1] ?? '', 10);
-    if (!Number.isFinite(columns) || columns < TABLE_COLUMNS) continue;
+    if (!Number.isFinite(columns) || columns < expectedColumns) continue;
     if (EMPTY_STATE_TEXT_RE.test(normalizeCellText(match[2] ?? ''))) return true;
   }
   return false;
@@ -449,7 +456,7 @@ async function fetchMayniladEndpointPages(
 
   // Both are a successful read with no outages: a table with no rows at all, and the one-row empty
   // state Maynilad serves when nothing is active or scheduled.
-  if (isEmptyFragment(fragment) || isEmptyStateFragment(fragment)) {
+  if (isEmptyFragment(fragment) || isEmptyStateFragment(fragment, TABLE_COLUMNS[type])) {
     return { ok: true, rows: [], stats: { ...progress } };
   }
 

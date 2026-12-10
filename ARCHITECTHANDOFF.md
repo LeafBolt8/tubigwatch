@@ -434,6 +434,17 @@ Pass 3.2.2 completion snapshot (2026-12-09, no dev port):
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (236 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`.
 - Still unproven: a real live read of the empty state. The payloads in the tests are copied from the live endpoints, but no request was made during this pass.
 
+Pass 3.2.3 completion snapshot (2026-12-10, no dev port):
+
+- Reported symptom: a live `npm run sync:maynilad` read `emergency` and `scheduled` cleanly, but `rotational` failed with `rotational: parse error on .../rotational: row 1 has 1 cells, expected 6`.
+- Root cause: the `rotational` table has six columns (there is no `To` column), and its live empty state is `<tr><td colspan='6' align='center'>None</td></tr>`. The check from Pass 3.2.2 compared every span against a hardcoded 7, so the six-column span fell through to the strict row walk.
+- Fix: `isEmptyStateFragment(fragment, expectedColumns)` in `maynilad.ts` now takes the endpoint's own column count, read from `TABLE_COLUMNS = { emergency: 7, scheduled: 7, rotational: 6 }` at the call site in `fetchMayniladEndpointPages`. A cell counts as the empty state only when its span is at least that count and its text matches the empty-state wording.
+- Strictness kept: a `colspan=6` row on the seven-column emergency table still throws `row 1 has 1 cells, expected 7`, because the span is below that table's own count. A one-cell rotational row without a span still throws `expected 6`.
+- `scripts/sync-maynilad.ts` audited and left unchanged: it has no `outages.length === 0` bailout. A clean 0-row, 0-error read reaches `mergeSingleSourceSync` with `shouldWrite: true`, so the snapshot is written, Maynilad health is `ok`, and stale Maynilad rows are dropped. `tests/unit/merge-snapshot.test.ts` already covers that case.
+- Test-order note: `parse-html-table.ts` keeps module-level `/g` regexes, and a thrown `ParseError` leaves `TR_RE.lastIndex` mid-scan. The tests therefore failed by order until each test that expects an error re-parsed a good table (`resyncParser()`). That file is outside this pass's boundary, so the leak is recorded as a backlog defect, not fixed here.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (239 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no dev server, no Redis write, no visible window.
+- Still unproven: a live read of the rotational empty state. The payload in the test copies the live answer, but no request was made during this pass.
+
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
 1. Xavi has audited and committed the Pass 1 tree.

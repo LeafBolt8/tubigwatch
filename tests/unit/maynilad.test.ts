@@ -725,15 +725,30 @@ const EMERGENCY_EMPTY = `<div id="emergency_sched" class="table-container" data-
 
 const SCHEDULED_EMPTY = `<div id="scheduled_sched" class="table-container outage-table" data-page="1" data-max="0" data-next="0">  <div class="ot-card">    <div class="ot-scroll">      <table class="advisory-table ot ot-js-filter" role="table" aria-label="Service Interruption Schedule">        <thead>          <tr class="ot-bar">            <th>City</th>            <th width="20%">Barangay</th>            <th width="30%">Specific Area</th>            <th>From</th>            <th>To</th>            <th>Time</th>            <th>Reason</th>          </tr>        </thead>        <tbody><tr><td colspan="7" style="text-align:center;">No scheduled interruptions found.</td></tr>        </tbody>      </table>    </div>  </div></div>`;
 
-/** Serves the given fragments; the rotational route keeps its saved empty fixture. */
-function mockEndpoints(emergency: string, scheduled: string) {
+/**
+ * Known bug, followed up separately: a ParseError leaves `parse-html-table.ts`'s module-level /g
+ * row regex mid-scan, so the next parse can start partway into its input. That file is out of this
+ * pass's scope, so each test that expects an error re-parses a good table to put the regex back
+ * at offset 0. Without this, the tests pass or fail by their order in the file.
+ */
+function resyncParser(): void {
+  parseHtmlTable(JSON.parse(rotationalRaw) as string);
+}
+
+/**
+ * Serves the given fragments. The rotational route keeps its saved empty fixture unless a third
+ * fragment is passed, because that table has six columns, not seven.
+ */
+function mockEndpoints(emergency: string, scheduled: string, rotational?: string) {
   return vi.fn((input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
     const body = url.endsWith('/scheduled')
       ? JSON.stringify(scheduled)
       : url.endsWith('/emergency')
         ? JSON.stringify(emergency)
-        : rotationalRaw;
+        : rotational === undefined
+          ? rotationalRaw
+          : JSON.stringify(rotational);
     return Promise.resolve(
       new Response(body, {
         status: 200,
@@ -785,6 +800,7 @@ describe('fetchMayniladOutages (empty state)', () => {
     expect(result.freshness).toBe('unavailable');
     expect(result.sourceErrors.length).toBeGreaterThan(0);
     expect(result.sourceErrors[0]).toContain('expected 7');
+    resyncParser();
   }, 20_000);
 
   test('a colspan=7 row with unexpected text is still a schema error', async () => {
@@ -795,5 +811,44 @@ describe('fetchMayniladOutages (empty state)', () => {
 
     expect(result.freshness).toBe('unavailable');
     expect(result.sourceErrors[0]).toContain('expected 7');
+    resyncParser();
+  }, 20_000);
+
+  // Live on 2026-12-10: the rotational table has six columns, so its empty-state cell spans six.
+  const ROTATIONAL_EMPTY = `<div id="rotational_sched" class="table-container" data-page="1" data-max="0" data-next="0"><table class="advisory-table"><thead><th>City</th><th width='20%'>Barangay</th><th width='30%'>Specific Area</th><th>From</th><th>Time</th><th>Reason</th></thead><tr><td colspan='6' align='center'>None</td></tr></table></div>`;
+
+  test('the rotational colspan=6 "None" row is a clean 0-outage read', async () => {
+    globalThis.fetch = mockEndpoints(EMERGENCY_EMPTY, SCHEDULED_EMPTY, ROTATIONAL_EMPTY) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.sourceErrors).toEqual([]);
+    expect(result.outages).toEqual([]);
+    expect(result.freshness).toBe('fresh');
+    expect(result.endpoints.map((e) => e.rowsCollected)).toEqual([0, 0, 0]);
+  }, 20_000);
+
+  test('a colspan=6 row on the seven-column emergency table is still a schema error', async () => {
+    const sixOnSeven = EMERGENCY_EMPTY.replace("colspan='7'", "colspan='6'");
+    globalThis.fetch = mockEndpoints(sixOnSeven, SCHEDULED_EMPTY, ROTATIONAL_EMPTY) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.freshness).toBe('unavailable');
+    expect(result.sourceErrors.length).toBe(1);
+    expect(result.sourceErrors[0]).toContain('emergency');
+    expect(result.sourceErrors[0]).toContain('expected 7');
+    resyncParser();
+  }, 20_000);
+
+  test('a one-cell rotational row with no colspan >= 6 is still a schema error', async () => {
+    const malformed = ROTATIONAL_EMPTY.replace("<td colspan='6' align='center'>None</td>", '<td>None</td>');
+    globalThis.fetch = mockEndpoints(EMERGENCY_EMPTY, SCHEDULED_EMPTY, malformed) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.sourceErrors.length).toBe(1);
+    expect(result.sourceErrors[0]).toContain('expected 6');
+    resyncParser();
   }, 20_000);
 });
