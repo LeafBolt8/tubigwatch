@@ -716,3 +716,84 @@ describe('fetchMayniladOutages Cloudflare fallback', () => {
     expect(result.outages).toEqual([]);
   });
 });
+
+// ---------- the live 0-outage empty state ----------
+
+// Verbatim from the live endpoints (2026-12-09): when Maynilad has no interruption to publish it
+// still answers with a full table, and the only row is one cell spanning all seven columns.
+const EMERGENCY_EMPTY = `<div id="emergency_sched" class="table-container" data-page="1" data-max="0" data-next="0"><table class="advisory-table"><thead><th>City</th><th width='20%'>Barangay</th><th width='30%'>Specific Area</th><th>From</th><th>To</th><th>Time</th><th>Reason</th></thead><tr><td colspan='7' align='center'>None</td></tr></table></div>`;
+
+const SCHEDULED_EMPTY = `<div id="scheduled_sched" class="table-container outage-table" data-page="1" data-max="0" data-next="0">  <div class="ot-card">    <div class="ot-scroll">      <table class="advisory-table ot ot-js-filter" role="table" aria-label="Service Interruption Schedule">        <thead>          <tr class="ot-bar">            <th>City</th>            <th width="20%">Barangay</th>            <th width="30%">Specific Area</th>            <th>From</th>            <th>To</th>            <th>Time</th>            <th>Reason</th>          </tr>        </thead>        <tbody><tr><td colspan="7" style="text-align:center;">No scheduled interruptions found.</td></tr>        </tbody>      </table>    </div>  </div></div>`;
+
+/** Serves the given fragments; the rotational route keeps its saved empty fixture. */
+function mockEndpoints(emergency: string, scheduled: string) {
+  return vi.fn((input: RequestInfo | URL): Promise<Response> => {
+    const url = String(input);
+    const body = url.endsWith('/scheduled')
+      ? JSON.stringify(scheduled)
+      : url.endsWith('/emergency')
+        ? JSON.stringify(emergency)
+        : rotationalRaw;
+    return Promise.resolve(
+      new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=UTF-8' },
+      }),
+    );
+  });
+}
+
+describe('fetchMayniladOutages (empty state)', () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test('the emergency colspan=7 "None" row is a clean 0-outage read', async () => {
+    globalThis.fetch = mockEndpoints(EMERGENCY_EMPTY, EMERGENCY_EMPTY) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.sourceErrors).toEqual([]);
+    expect(result.outages).toEqual([]);
+    expect(result.freshness).toBe('fresh');
+    expect(result.endpoints.map((e) => e.rowsCollected)).toEqual([0, 0, 0]);
+  }, 20_000);
+
+  test('the scheduled colspan=7 "No scheduled interruptions found." row is a clean read', async () => {
+    globalThis.fetch = mockEndpoints(SCHEDULED_EMPTY, SCHEDULED_EMPTY) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.sourceErrors).toEqual([]);
+    expect(result.outages).toEqual([]);
+    expect(result.freshness).toBe('fresh');
+  }, 20_000);
+
+  test('a one-cell row with no colspan is still a schema error', async () => {
+    const malformed = `<div id="emergency_sched" class="table-container" data-page="1" data-max="0" data-next="0"><table class="advisory-table"><thead><th>City</th><th width='20%'>Barangay</th><th width='30%'>Specific Area</th><th>From</th><th>To</th><th>Time</th><th>Reason</th></thead><tr><td>Unexpected schema change</td></tr></table></div>`;
+    globalThis.fetch = mockEndpoints(malformed, malformed) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.outages).toEqual([]);
+    expect(result.freshness).toBe('unavailable');
+    expect(result.sourceErrors.length).toBeGreaterThan(0);
+    expect(result.sourceErrors[0]).toContain('expected 7');
+  }, 20_000);
+
+  test('a colspan=7 row with unexpected text is still a schema error', async () => {
+    const drifted = `<div id="emergency_sched" class="table-container" data-page="1" data-max="0" data-next="0"><table class="advisory-table"><thead><th>City</th><th width='20%'>Barangay</th><th width='30%'>Specific Area</th><th>From</th><th>To</th><th>Time</th><th>Reason</th></thead><tr><td colspan='7' align='center'>Unexpected schema change</td></tr></table></div>`;
+    globalThis.fetch = mockEndpoints(drifted, drifted) as unknown as typeof globalThis.fetch;
+
+    const result = await fetchMayniladOutages();
+
+    expect(result.freshness).toBe('unavailable');
+    expect(result.sourceErrors[0]).toContain('expected 7');
+  }, 20_000);
+});

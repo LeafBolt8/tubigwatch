@@ -15,6 +15,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the blocked Maynilad feed | COMPLETE |
 | 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`) | COMPLETE |
 | 3.2.1 | none | Headed clearance fix and pre-flight Redis check | COMPLETE |
+| 3.2.2 | none | Maynilad `colspan=7` empty-state rows count as a valid 0-outage read | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -28,6 +29,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-09 | 3.2.2 | COMPLETE | The live 0-outage answer (`data-max="0"` and one `colspan=7` cell reading `None` or `No scheduled interruptions found.`) is now a clean read with zero rows. `isEmptyStateFragment()` in `maynilad.ts` checks the span and the wording; all other rows keep the strict seven-cell rule. A 0-row read with no errors now gives Maynilad health `ok`, a new `lastSuccessAt` and no stale rows. Four new tests plus a 0-row merge test, RED 2 failed → GREEN 52/52. Five gates green, ports 3000–3004 closed. No live request was made. |
 | 2026-12-09 | 3.2.1 | COMPLETE | Headed mode no longer trusts the cached homepage. It opens the protected `emergency` route, polls the visible body until it is real JSON, and caches that first body. In-page fetch falls back to a top-level `page.goto` on 403/503 or non-JSON. Automation flags are hidden and the launch tries Edge, Chrome, then bundled Chromium. Redis credentials are checked before a window opens. Nine offline tests, RED 9 failed → GREEN 45/45. Five gates green, ports 3000–3004 closed. The live headed run is still unproven. |
 | 2026-12-09 | 3.2 | COMPLETE | Local headed-browser sync: `npm run sync:maynilad` opens a visible browser, clears the Cloudflare challenge once, and reads the official Maynilad endpoints. `mergeSingleSourceSync()` replaces only Maynilad rows and keeps Manila Water intact; a failed fetch writes nothing. Three new offline tests (RED 3 failed → GREEN 11/11). Five gates green, ports 3000–3004 closed, no dev server started, local commit only (no push). The headed run itself was not executed. |
 | 2026-12-09 | 3.1 | COMPLETE | Search-grounded Gemini fallback (`fetchMayniladGeminiFallback`), optional `fallbackUsed` health field, a distinct banner sentence, scraper wiring and `GEMINI_API_KEY` in the workflow. RED 8 failed → GREEN 20/20; five gates green, ports 3000–3004 closed, local commit only (no push). Live key is quota-limited (429), so no grounded row is verified yet. |
@@ -466,6 +468,40 @@ The targeted pair `npx vitest run tests/unit/maynilad-browser.test.ts tests/unit
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000` before and after the pass. No dev server and no visible browser window were opened during this pass.
 
 Not verified: the headed run against live Cloudflare, and the fail-fast Redis message. The code path is ordered (credentials first) but it was not executed, because that would have launched a window.
+
+## 7.4 Pass 3.2.2 verification evidence (verbatim)
+
+RED before the parser change, `npx vitest run tests/unit/maynilad.test.ts tests/unit/merge-snapshot.test.ts`, exit 1:
+
+```
+ FAIL  tests/unit/maynilad.test.ts > fetchMayniladOutages (empty state) > the emergency colspan=7 "None" row is a clean 0-outage read
+ FAIL  tests/unit/maynilad.test.ts > fetchMayniladOutages (empty state) > the scheduled colspan=7 "No scheduled interruptions found." row is a clean read
+AssertionError: expected [ Array(1) ] to deeply equal []
+ Test Files  1 failed | 1 passed (2)
+      Tests  2 failed | 50 passed (52)
+```
+
+The one entry in that error list was `emergency: parse error on …/emergency: row 1 has 1 cells, expected 7`.
+
+GREEN:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 85 file(s).
+     (0 errors, 0 warnings)
+TEST=0
+  Test Files  24 passed (24)
+       Tests  236 passed (236)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (46.1s)
+```
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server and no visible browser window were opened during this pass.
 
 ## 8. Backlog
 

@@ -424,6 +424,16 @@ Pass 3.2.1 completion snapshot (2026-12-09, no dev port):
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (231 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no dev server and no visible window were opened during this pass.
 - Still unproven: the headed run against live Cloudflare. The unit tests cover the launch options and the JSON-readiness rule only. `npm run sync:maynilad -- --dry-run` on a desktop session is the next check.
 
+Pass 3.2.2 completion snapshot (2026-12-09, no dev port):
+
+- Reported symptom: the live Maynilad endpoints answer `data-max="0" data-next="0"` with one row holding a single cell that spans the table (`<td colspan='7'>None</td>`, or `No scheduled interruptions found.`), and the scraper reported `row 1 has 1 cells, expected 7` as a `sourceErrors` entry. Three such errors made a genuinely calm day look `unavailable`.
+- Root cause: the row walk in `parse-html-table.ts` validates every `<tr>` against the header count and has no notion of an empty-state row. `parse-html-table.ts` is outside this pass's boundary and stays untouched, so the check lives in the caller.
+- Fix: `isEmptyStateFragment(fragment)` in `maynilad.ts` reads every `<td>` of the fragment, keeps only cells whose `colspan` is 7 or more (single or double quotes), and returns true only when that cell's tag-stripped, whitespace-collapsed text matches the empty-state wording (`None`, `No scheduled interruptions found.`, and the same shape for emergency, rotational, advisories, records, data). `fetchMayniladEndpointPages` treats that fragment like `isEmptyFragment`: a successful read with zero rows.
+- Strictness kept: a one-cell row with no `colspan`, and a `colspan='7'` row with any other text, still throw the same `row N has 1 cells, expected 7` error. Both cases are covered by tests.
+- Resulting health: a 0-row read with no errors reaches `mergeSingleSourceSync` as a success, so Maynilad health is `ok`, `lastSuccessAt` moves to now, and the stale Maynilad rows from the previous snapshot are dropped. Manila Water rows and health pass through unchanged.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (236 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`.
+- Still unproven: a real live read of the empty state. The payloads in the tests are copied from the live endpoints, but no request was made during this pass.
+
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
 1. Xavi has audited and committed the Pass 1 tree.
