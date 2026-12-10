@@ -68,7 +68,9 @@ export function parseHtmlTable(fragment: string): ParsedTable {
     throw new ParseError('no advisory-table found in fragment', fragment);
   }
 
-  // Headers
+  // Headers. TH_RE is module-level and stateful (/g), so reset it before every scan: an earlier
+  // throw would otherwise leave lastIndex pointing into a different fragment.
+  TH_RE.lastIndex = 0;
   const headers: string[] = [];
   let m: RegExpExecArray | null;
   while ((m = TH_RE.exec(trimmed)) !== null) {
@@ -98,8 +100,16 @@ export function parseHtmlRows(html: string, headers: string[]): string[][] {
   return collectRows(html, headers, html);
 }
 
-/** Shared row walk: each <tr> holds one or more <td>, entities decoded, cells trimmed. */
+/**
+ * Shared row walk: each <tr> holds one or more <td>, entities decoded, cells trimmed.
+ *
+ * TR_RE and TD_RE are module-level and stateful (/g). A throw below leaves their lastIndex
+ * mid-scan, which made the next parse start partway into its own input and return fewer rows.
+ * Both are reset here so every call scans from offset 0.
+ */
 function collectRows(source: string, headers: string[], raw: string): string[][] {
+  TR_RE.lastIndex = 0;
+  TD_RE.lastIndex = 0;
   const rows: string[][] = [];
   let rowIndex = 0;
   let m: RegExpExecArray | null;

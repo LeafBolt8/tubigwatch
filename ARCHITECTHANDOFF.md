@@ -445,6 +445,14 @@ Pass 3.2.3 completion snapshot (2026-12-10, no dev port):
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (239 Vitest in 24 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no dev server, no Redis write, no visible window.
 - Still unproven: a live read of the rotational empty state. The payload in the test copies the live answer, but no request was made during this pass.
 
+Pass 3.2.4 completion snapshot (2026-12-10, no dev port):
+
+- Reported symptom: after a `ParseError`, the next parse of a valid Maynilad table returned zero or too few rows and reported no error. The Maynilad tests in Pass 3.2.3 passed or failed by their order in the file, and in the live path one bad endpoint could hide the next endpoint's rows.
+- Root cause: `TH_RE`, `TR_RE` and `TD_RE` in `parse-html-table.ts` are module-level regexes with the `g` flag. A `while ((m = RE.exec(...)) !== null)` loop resets `lastIndex` when it ends normally, but a `throw` out of the body leaves `lastIndex` pointing into the old fragment. The next call then scanned from that offset, skipped the start of its own input and found no rows.
+- Fix: `collectRows()` sets `TR_RE.lastIndex = 0` and `TD_RE.lastIndex = 0` before it scans, and `parseHtmlTable()` sets `TH_RE.lastIndex = 0` before the header scan. No behaviour change for a single parse; only the leftover state is cleared.
+- Test: new `tests/unit/parse-html-table.test.ts` parses a malformed two-column table (three cells in one row) and expects `ParseError`, then parses a valid two-row table with no resync step and expects both rows. That test returned `[]` rows before the fix. The `resyncParser()` workaround added in Pass 3.2.3 is removed from `maynilad.test.ts`, so the existing empty-state tests now pass in any order.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (240 Vitest in 25 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). The first e2e run failed `[Desktop Chrome] smoke.spec.ts:72 map popup view details button has visible text`; it passed alone and in the full re-run, so it is a flaky map interaction. Ports 3000 to 3004 all `http=000`; no Redis write and no visible window.
+
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
 1. Xavi has audited and committed the Pass 1 tree.
