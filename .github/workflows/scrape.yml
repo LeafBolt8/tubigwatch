@@ -16,11 +16,6 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: npm ci
-      # Maynilad answers the WP REST endpoints with a Cloudflare challenge. The scraper opens a
-      # headless Chromium page only when a request is actually blocked, so the browser must be
-      # present on the runner. This is the browser that ships with the installed @playwright/test.
-      - name: Install Playwright Chromium
-        run: npx playwright install chromium
       - name: Run scraper
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
@@ -31,4 +26,9 @@ jobs:
           # Search-grounded fallback for the Cloudflare-blocked Maynilad endpoints. When this is
           # absent the scraper keeps its carry-forward behaviour; it never fails for a missing key.
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: npx --yes tsx scripts/scrape.ts
+        # Manila Water only. Maynilad answers the WP REST endpoints with a Cloudflare challenge
+        # that a datacenter IP cannot clear, so this job never reads Maynilad: otherwise it would
+        # mark the source unavailable and overwrite the health a local `npm run sync:maynilad`
+        # just recorded from a residential IP. A single-source run leaves Maynilad rows, health
+        # and `lastSuccessAt` untouched in Redis.
+        run: npx --yes tsx scripts/scrape.ts --source=manila-water

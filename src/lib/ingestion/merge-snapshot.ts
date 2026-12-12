@@ -170,7 +170,7 @@ function isCarriedId(id: string, carriedIds: string[]): boolean {
 
 export type SingleSourceSyncInput = {
   /** The source this sync refreshes. Every other concessionaire is preserved as stored. */
-  concessionaire: 'maynilad';
+  concessionaire: 'maynilad' | 'manila-water';
   fresh: SourceInput;
   previousSnapshot: PreviousSnapshot | null;
   nowMs: number;
@@ -185,12 +185,13 @@ export type SingleSourceSyncResult = {
 };
 
 /**
- * Merges one source into a stored snapshot, by hand, from a local run.
+ * Merges one source into a stored snapshot.
  *
- * The scheduled scraper re-reads both sources, so it can use `mergeSnapshot`. A local sync only has
- * fresh rows for one concessionaire; the other source's rows and health must survive untouched.
- * A failed sync returns the previous snapshot unchanged with `shouldWrite: false`, so a local run
- * that got blocked can never overwrite a good snapshot.
+ * run that only reads one concessionaire — a local Maynilad sync, or the scheduled Manila Water
+ * scrape on a datacenter IP that Maynilad blocks — must not speak for the source it did not read.
+ * The other source's rows and stored health survive untouched. A failed sync returns the previous
+ * snapshot unchanged with `shouldWrite: false`, so a run that got blocked can never overwrite a
+ * good snapshot.
  */
 export function mergeSingleSourceSync(input: SingleSourceSyncInput): SingleSourceSyncResult {
   const { concessionaire, fresh, previousSnapshot, nowMs } = input;
@@ -199,25 +200,39 @@ export function mergeSingleSourceSync(input: SingleSourceSyncInput): SingleSourc
   const otherRows = previousRows.filter((outage) => outage.concessionaire !== concessionaire);
 
   if (isFailed(fresh)) {
+    if (previousStatus !== undefined) {
+      return {
+        outages: previousRows,
+        sourceStatus: previousStatus,
+        shouldWrite: false,
+        newOutages: [],
+      };
+    }
+
+    // No snapshot at all: report the source that ran as unavailable, and the other one as
+    // unavailable too, because this run never observed it.
+    const unavailable: ConcessionaireHealth = {
+      status: 'unavailable',
+      outageCount: 0,
+      lastSuccessAt: null,
+      lastAttemptAt: nowMs,
+      error: sanitizeSourceError(firstError(fresh)),
+      preservedStale: false,
+    };
+    const neverRead: ConcessionaireHealth = {
+      status: 'unavailable',
+      outageCount: 0,
+      lastSuccessAt: null,
+      lastAttemptAt: nowMs,
+      preservedStale: false,
+    };
+
     return {
       outages: previousRows,
-      sourceStatus: previousStatus ?? {
-        [concessionaire]: {
-          status: 'unavailable',
-          outageCount: 0,
-          lastSuccessAt: null,
-          lastAttemptAt: nowMs,
-          error: sanitizeSourceError(firstError(fresh)),
-          preservedStale: false,
-        },
-        manila_water: {
-          status: 'unavailable',
-          outageCount: 0,
-          lastSuccessAt: null,
-          lastAttemptAt: nowMs,
-          preservedStale: false,
-        },
-      },
+      sourceStatus:
+        concessionaire === 'maynilad'
+          ? { maynilad: unavailable, manila_water: neverRead }
+          : { maynilad: neverRead, manila_water: unavailable },
       shouldWrite: false,
       newOutages: [],
     };
@@ -243,18 +258,23 @@ export function mergeSingleSourceSync(input: SingleSourceSyncInput): SingleSourc
       : {}),
   };
 
-  // Manila Water is only observed by the scheduled scrape. Keep its stored health verbatim; when
-  // there is no snapshot at all, say "unavailable" instead of pretending it succeeded.
-  const otherHealth: ConcessionaireHealth = previousStatus?.manila_water ?? {
-    status: 'unavailable',
-    outageCount: otherRows.length,
-    lastSuccessAt: null,
-    lastAttemptAt: nowMs,
-    preservedStale: false,
-  };
+  // The source this run did not read keeps its stored health verbatim; when there is no snapshot at
+  // all, say "unavailable" instead of pretending it succeeded.
+  const otherHealth: ConcessionaireHealth =
+    (concessionaire === 'maynilad'
+      ? previousStatus?.manila_water
+      : previousStatus?.maynilad) ?? {
+      status: 'unavailable',
+      outageCount: otherRows.length,
+      lastSuccessAt: null,
+      lastAttemptAt: nowMs,
+      preservedStale: false,
+    };
 
-  // `concessionaire` is literally 'maynilad': this helper refreshes exactly that source.
-  const sourceStatus: SourceHealthMap = { maynilad: refreshedHealth, manila_water: otherHealth };
+  const sourceStatus: SourceHealthMap =
+    concessionaire === 'maynilad'
+      ? { maynilad: refreshedHealth, manila_water: otherHealth }
+      : { maynilad: otherHealth, manila_water: refreshedHealth };
 
   const outages = normalizeOutages([...fresh.outages, ...otherRows]);
   const previousIds = new Set(previousRows.map((outage) => outage.id));

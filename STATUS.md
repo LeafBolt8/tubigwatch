@@ -19,6 +19,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.2.3 | none | Maynilad empty-state `colspan` matched to each endpoint's own column count | COMPLETE |
 | 3.2.4 | none | `parse-html-table.ts` resets `lastIndex` before each row scan | COMPLETE |
 | 3.3 | none | Canonical city labels: compound split, typo aliases, `/cities` history dedupe | COMPLETE |
+| 3.4 | none | Scheduled scrape reads Manila Water only, so the cloud cron cannot overwrite local Maynilad state | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -32,6 +33,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-12 | 3.4 | COMPLETE | The cloud cron overwrote the local Maynilad sync: GitHub Actions ran both sources, failed Maynilad with a Cloudflare 403, and wrote `sourceStatus.maynilad = unavailable` over the `ok` health that `npm run sync:maynilad` had just recorded from a residential IP. `scripts/scrape.ts` now takes `--source=<manila-water|maynilad|all>` or `SCRAPE_SOURCES`; a single-source run goes through `mergeSingleSourceSync` and leaves the other source's rows, health and `lastSuccessAt` untouched. `mergeSingleSourceSync` is generic over `concessionaire`. No flag still reads both sources, exactly as before. The workflow runs `--source=manila-water` and no longer installs Playwright Chromium. New `tests/unit/scrape-sources.test.ts` (9 tests), RED 8 failed / 1 passed → GREEN 21/21 with `merge-snapshot.test.ts`. Five gates green, ports 3000–3004 closed. No Redis write and no browser launch. |
 | 2026-12-10 | 3.3 | COMPLETE | `/cities` listed 23 rows for 21 real cities. New `src/lib/utils/city-canonical.ts` holds one display name per LGU plus two aliases (`Binganonan` → `Binangonan, Rizal`, `Montalban` → `Rodriguez, Rizal`). `canonicalCityLabels()` splits a compound label, copies its trailing province onto each part and folds diacritics, so `Angono and Binangonan, Rizal` becomes two cities, `Paranaque` becomes `Parañaque`, and `Morong` becomes `Morong, Rizal`. Wired into the city directory, the city page matcher, the sitemap, the dashboard city filter, `mergeSnapshot` and `archiveOutages`. RED 3 failed / 14 passed → GREEN 17/17. Five gates green, ports 3000–3004 closed. No Redis write and no browser launch. |
 | 2026-12-10 | 3.2.4 | COMPLETE | `parse-html-table.ts` keeps module-level `/g` regexes. A thrown `ParseError` left `TR_RE.lastIndex` mid-scan, so the next parse started partway into its input and returned fewer rows or none, with no error. `collectRows` now sets `TR_RE.lastIndex = 0` and `TD_RE.lastIndex = 0` at entry, and `parseHtmlTable` resets `TH_RE.lastIndex` before the header scan. New `tests/unit/parse-html-table.test.ts` proves it: a malformed table throws, then a valid two-row table parses in full with no resync call. The `resyncParser()` workaround is removed from `maynilad.test.ts`. RED 2 failed / 42 passed → GREEN 44/44. Five gates green (the first e2e run had one flaky map-popup failure that passed alone and in the re-run), ports 3000–3004 closed. No live request and no Redis write. |
 | 2026-12-10 | 3.2.3 | COMPLETE | The `rotational` table has six columns and its live empty-state row is `<td colspan='6' align='center'>None</td>`, so the seven-column rule reported `row 1 has 1 cells, expected 6`. `isEmptyStateFragment(fragment, expectedColumns)` now takes the endpoint's own column count (`TABLE_COLUMNS`: 6 for rotational, 7 for emergency and scheduled). Three new tests: the rotational empty row reads clean with zero errors, a `colspan=6` row on the seven-column emergency table still errors, and a one-cell rotational row without the span still errors. RED 3 failed / 40 passed → GREEN 43/43. Five gates green, ports 3000–3004 closed. No live request and no Redis write. |
@@ -43,6 +45,8 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 ## 3. Open defect
 
 Maynilad's three WP REST endpoints answer HTTP 403 with a Cloudflare challenge page. Full evidence in `ARCHITECTHANDOFF.md` Section A.3.
+
+Status after Pass 3.4: the cloud scheduler no longer reads Maynilad at all, so it can no longer report `unavailable` for a source it cannot reach. Maynilad rows and health come only from a local headed sync.
 
 Status after Pass 2: the silent wipeout is fixed in the merge layer, and Maynilad ingestion now has a real browser transport behind the plain fetch. It is still blocked from this network: Cloudflare answers 403 to every `/wp-json/interruptions/*` route even inside a cleared Chromium page, and the public interruption page no longer renders tables. The product reports `unavailable` with the reason, which is the honest state. Remaining risk: whether a GitHub Actions runner is allowed through is unverified.
 
@@ -625,9 +629,67 @@ Two existing display assertions changed with the canonical labels; both stay as 
 
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server was started, no visible browser window opened and no Redis write made during this pass.
 
+## 7.8 Pass 3.4 verification evidence (verbatim)
+
+RED, `npx vitest run tests/unit/scrape-sources.test.ts`, before `scripts/scrape.ts` exported the parser:
+
+```
+ FAIL  tests/unit/scrape-sources.test.ts > scrape source selection > rejects an unknown --source before any network call
+ FAIL  tests/unit/scrape-sources.test.ts > mergeSingleSourceSync for a manila-water-only run > refreshes only Manila Water and leaves the locally synced Maynilad state untouched
+   "fallbackUsed": false,
+   "lastAttemptAt": 1797076800000,
+   "lastSuccessAt": 1797076800000,
+ Test Files  1 failed (1)
+      Tests  8 failed | 1 passed (9)
+EXIT=1
+```
+
+GREEN, `npx vitest run tests/unit/scrape-sources.test.ts tests/unit/merge-snapshot.test.ts`:
+
+```
+ ✓ tests/unit/merge-snapshot.test.ts (12 tests)
+ ✓ tests/unit/scrape-sources.test.ts (9 tests)
+ Test Files  2 passed (2)
+      Tests  21 passed (21)
+EXIT=0
+```
+
+CLI fail-fast check, `npx --yes tsx scripts/scrape.ts --source=both`:
+
+```
+Unknown --source value "both". Use one of: manila-water, maynilad, all.
+Usage: npx tsx scripts/scrape.ts [--source=<manila-water|maynilad|all>]
+    at readSourceValue (C:\Projects\tubigwatch\scripts\scrape.ts:55:9)
+CLI_EXIT=1
+```
+
+No request was made and no Redis call ran before the exit.
+
+Five gates:
+
+```
+TYPECHECK=0
+LINT=0
+  antislop: no violations in 86 file(s).
+     (0 errors, 0 warnings)
+TEST=0
+  Test Files  27 passed (27)
+       Tests  266 passed (266)
+  ℹ tests 35 / ℹ pass 35 / ℹ fail 0
+BUILD=0
+  ✓ Generating static pages (15/15)
+E2E=0
+  2 skipped
+  66 passed (46.5s)
+```
+
+Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server was started, no visible browser window opened and no Redis write made during this pass.
+
 ## 8. Backlog
 
 The `parse-html-table.ts` `lastIndex` bug from Pass 3.2.3 is fixed in Pass 3.2.4, and its `resyncParser()` test workaround is gone.
+
+The cron-versus-local conflict is fixed in Pass 3.4: the scheduled workflow reads Manila Water only, so a datacenter Cloudflare block can no longer reset the Maynilad health a local sync recorded. What is still unproven is the real workflow run; see the next action below.
 
 The city-name defects behind the 23-row `/cities` page are fixed in Pass 3.3: compound labels split, the `Binganonan` typo and the `Montalban` old name resolve, and the directory, city page, sitemap and dashboard filter all read canonical labels. Existing Redis rows need no rewrite.
 

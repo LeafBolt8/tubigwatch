@@ -266,7 +266,7 @@ Maynilad (`src/lib/ingestion/maynilad.ts`, 608 lines):
 Manila Water (`src/lib/ingestion/manila-water.ts`):
 
 - Native scraper against an unadvertised AWS API. Parses compound barangay strings and strips noise phrases such as "Parts of" and "all its lateral streets".
-- Returns `{ outages }` and is called by `scripts/scrape.ts`.
+- Returns `{ outages }` and is called by `scripts/scrape.ts`. Since Pass 3.4 it is the only source the scheduled workflow reads.
 
 City labels go through `src/lib/utils/city-canonical.ts` (Section D.6) before any consumer groups or links them.
 
@@ -320,7 +320,7 @@ UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when
 - One transport per run. The plain fetch is tried first. On the first `WafBlockedError` the session opens lazily, and every later request in that run (all three endpoints, every `?id=<cursor>` page) goes through it, so Cloudflare is solved at most once. The session is closed in `finally`.
 - A factory that throws is not retried: the sanitized reason (120 chars, via `sanitizeSourceError`) is folded into the per-endpoint error, `stoppedReason` is `fetch-error`, and the result is `freshness: 'unavailable'`. No crash, no empty-but-fresh claim.
 - `src/lib/ingestion/maynilad-browser.ts` imports `playwright` dynamically (`await import('playwright')`), so no Next.js bundle pulls a browser driver. It opens headless Chromium on the Maynilad origin, waits up to 20 s for the interstitial title to clear, then runs same-origin `fetch(url, { credentials: 'include' })` inside the page. `close()` is idempotent and also runs when opening fails.
-- `.github/workflows/scrape.yml` runs `npx playwright install chromium` before the scraper.
+- `.github/workflows/scrape.yml` installed `npx playwright install chromium` for this transport until Pass 3.4. It no longer does: the workflow now reads Manila Water only (Section D.7), so no browser is needed on the runner. `npx playwright install chromium` is still required on any machine that runs `npm run sync:maynilad` locally.
 
 Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. The transport is correct and tested offline; whether Maynilad's WAF lets a GitHub Actions runner through is unverified.
 
@@ -337,7 +337,18 @@ Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `
 
 Read-time callers: `buildCityDirectory` (`/cities`), `rawCityLabelsInOutages` (so `/city/[slug]` and `outageAffectsCity` match a legacy typo or compound row), `buildSitemap`, and the dashboard city filter. Write-time callers: `mergeSnapshot` (the snapshot and the archive) and `archiveOutages` (the archive). Existing Redis rows need no rewrite: the read path canonicalises them on every render.
 
-### D.7 Route map (19 routes in the last `next build`)
+### D.7 Single-source scrape (Pass 3.4)
+
+`scripts/scrape.ts` used to always read both sources. On a GitHub-hosted runner Maynilad answers Cloudflare 403, so every scheduled run wrote `sourceStatus.maynilad = unavailable` and replaced the rows a local `npm run sync:maynilad` had just written from a residential IP. Both paths write the same `last-known-good-outages` key, so the next cloud run undid the local sync.
+
+- `parseScrapeSource(argv, envSource)` returns `'manila-water' | 'maynilad' | 'all'`. `--source=<value>` wins over `SCRAPE_SOURCES`; with neither it returns `'all'`, so existing CLI use and every old test keep both-source behaviour. An unknown value throws with the usage line before any network call or Redis read.
+- `selectSources(source)` returns `{ maynilad, manilaWater }`. A `null` input is never fetched, so the excluded source's fetcher is not called at all — including the Gemini fallback, which runs only inside `fetchMayniladInput()`.
+- One source selected: the run reads `last-known-good-outages` and calls `mergeSingleSourceSync({ concessionaire, fresh, previousSnapshot, nowMs })`. That function replaces only that concessionaire's rows and keeps the other source's rows and stored health byte-for-byte. `shouldWrite: false` (a blocked run) leaves the snapshot alone and exits 1.
+- Both sources selected: the run follows the original `mergeSnapshot` path unchanged, including `archiveOutages(result.mergedRaw)`.
+- `scripts/scrape.ts` no longer builds its Redis client at import time (`createRedis()` is called inside `main()` and `runSingleSource()`), so a unit test can import the parser without Redis side effects or stderr noise. The `main()` call is guarded by `import.meta.url === pathToFileURL(process.argv[1]).href`.
+- `.github/workflows/scrape.yml` runs `npx --yes tsx scripts/scrape.ts --source=manila-water` and no longer installs Playwright Chromium. The `GEMINI_API_KEY` secret stays wired but is unused on that path.
+
+### D.8 Route map (19 routes in the last `next build`)
 
 | Route | Type |
 |---|---|
@@ -467,6 +478,16 @@ Pass 3.2.4 completion snapshot (2026-12-10, no dev port):
 - Fix: `collectRows()` sets `TR_RE.lastIndex = 0` and `TD_RE.lastIndex = 0` before it scans, and `parseHtmlTable()` sets `TH_RE.lastIndex = 0` before the header scan. No behaviour change for a single parse; only the leftover state is cleared.
 - Test: new `tests/unit/parse-html-table.test.ts` parses a malformed two-column table (three cells in one row) and expects `ParseError`, then parses a valid two-row table with no resync step and expects both rows. That test returned `[]` rows before the fix. The `resyncParser()` workaround added in Pass 3.2.3 is removed from `maynilad.test.ts`, so the existing empty-state tests now pass in any order.
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 85 files, 0 violations), test 0 (240 Vitest in 25 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). The first e2e run failed `[Desktop Chrome] smoke.spec.ts:72 map popup view details button has visible text`; it passed alone and in the full re-run, so it is a flaky map interaction. Ports 3000 to 3004 all `http=000`; no Redis write and no visible window.
+
+Pass 3.4 completion snapshot (2026-12-12, no dev port):
+
+- Reported conflict: the local `npm run sync:maynilad` writes Maynilad health `ok`, then the GitHub Actions `Scheduled Scrape` job runs from a datacenter IP, fails Maynilad with `WAF challenge on https://www.mayniladwater.com.ph/wp-json/interruptions/emergency (HTTP 403, cloudflare-challenge); browser fallback failed: Cloudflare challenge did not clear within 20000ms`, and writes `sourceStatus.maynilad = unavailable` over it.
+- Fix: the workflow now passes `--source=manila-water`, and `scripts/scrape.ts` routes that run through `mergeSingleSourceSync` instead of `mergeSnapshot`, so `sourceStatus.maynilad`, `lastSuccessAt` and every Maynilad row survive untouched. `mergeSingleSourceSync` became generic over `concessionaire` (`'maynilad' | 'manila-water'`) with its output unchanged for the Maynilad case.
+- Backward compatible: no flag and no `SCRAPE_SOURCES` means `'all'`, which keeps the two-source merge exactly as before.
+- Test: new `tests/unit/scrape-sources.test.ts` (9 tests) covers the default, both single-source values, the `SCRAPE_SOURCES` fallback, flag-over-env precedence, two invalid values, and both manila-water-only merge outcomes (refresh and failure). RED 8 failed / 1 passed, then GREEN 21/21 with `merge-snapshot.test.ts`.
+- Verified from the CLI: `npx --yes tsx scripts/scrape.ts --source=both` printed `Unknown --source value "both". Use one of: manila-water, maynilad, all.` plus the usage line and the stack, exit 1, with no request and no Redis call.
+- Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 86 files, 0 violations), test 0 (266 Vitest in 27 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no Redis write, no headed window.
+- Still unproven: the real workflow run. A GitHub Actions run with `--source=manila-water` has not executed yet, so the preserved-health result is proven in unit tests and by code path only, not in production Redis.
 
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 
