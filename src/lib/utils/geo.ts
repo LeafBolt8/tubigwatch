@@ -34,6 +34,14 @@ export const CITY_COORDS: Record<string, [number, number]> = {
   'Antipolo City': [14.5888, 121.1768],
   'Antipolo, Rizal': [14.5888, 121.1768],
   'Rodriguez, Rizal': [14.7333, 121.1333],
+  // The remaining Rizal municipalities Maynilad and Manila Water serve. Without these a map
+  // hand-off from one of them found no pin at all.
+  'Baras, Rizal': [14.522, 121.266],
+  'Binangonan, Rizal': [14.4646, 121.1919],
+  'Cardona, Rizal': [14.487, 121.229],
+  'Jalajala, Rizal': [14.354, 121.323],
+  'Morong, Rizal': [14.513, 121.238],
+  'Teresa, Rizal': [14.562, 121.208],
   'San Mateo, Rizal': [14.6981, 121.1225],
   'Angono, Rizal': [14.5255, 121.1535],
   'Cainta': [14.5778, 121.1142],

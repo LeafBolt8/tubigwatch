@@ -2,7 +2,7 @@
 
 import type { Outage } from '@/lib/schemas/outage';
 import type { SourceHealthMap } from '@/lib/schemas/source-health';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Info, Map as MapIcon, MapPin, Pin, Search, X } from 'lucide-react';
 
@@ -17,7 +17,15 @@ import { canonicalCityLabels } from '@/lib/utils/city-canonical';
 import { splitCityLabels } from '@/lib/utils/city-name';
 import { syncPushSubscription } from '@/lib/utils/push-sync';
 import { computeStatus } from '@/lib/utils/outage-status';
+import { pinnedSummaryText } from '@/lib/utils/pinned-summary';
+import { matchesDashboardSearch } from '@/lib/utils/search-match';
+import { formatSnapshotStamp } from '@/lib/utils/snapshot-freshness';
 import { slugify } from '@/lib/utils/slugify';
+
+// Mounted-flag store: the relative age reads the visitor's clock, so React renders it only after
+// hydration and the server markup stays deterministic.
+const subscribeToNothing = () => () => {};
+
 
 type StatusFilter = 'all' | 'active' | 'scheduled';
 type ProviderFilter = 'all' | 'maynilad' | 'manila-water';
@@ -70,6 +78,9 @@ type DashboardProps = {
   sourceErrors: Array<string>;
   sourceLabel?: string;
   sourceStatus?: SourceHealthMap;
+  /** Stored snapshot time in ms. Null when nothing was stored (fixtures, or an empty cache). */
+  snapshotAt?: number | null;
+  fixtures?: boolean;
 };
 
 export default function Dashboard({
@@ -77,9 +88,16 @@ export default function Dashboard({
   sourceErrors,
   sourceLabel,
   sourceStatus,
+  snapshotAt,
+  fixtures = false,
 }: DashboardProps) {
   const currentTime = new Date();
   const [now, setNow] = useState(currentTime);
+  const mounted = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const searchParams = useSearchParams();
   const sourceParam = searchParams.get('source');
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
@@ -290,21 +308,27 @@ export default function Dashboard({
 
     if (!searchQuery.trim()) return true;
 
-    const query = searchQuery.toLowerCase();
-    const reasonMatch = outage.reason.toLowerCase().includes(query);
-    const cityMatch = outage.affectedAreas.some((area) =>
-      area.barangays.some((b) => b.city?.toLowerCase().includes(query)),
-    );
-    const barangayMatch = outage.affectedAreas.some((area) =>
-      area.barangays.some((b) => b.name.toLowerCase().includes(query)),
-    );
+    // One folded haystack per row: the reason plus every barangay name and city it names, so a
+    // query like "las pinas" or "montalban" still finds the advisory.
+    const searchFields: string[] = [outage.reason];
+    for (const area of outage.affectedAreas) {
+      for (const b of area.barangays) {
+        if (b.city) searchFields.push(b.city);
+        searchFields.push(b.name);
+      }
+    }
 
-    return reasonMatch || cityMatch || barangayMatch;
+    return matchesDashboardSearch(searchQuery, searchFields);
   });
 
   const { active, scheduled } = statusCounts(activeAndUpcoming, now);
   const total = activeAndUpcoming.length;
   const statusUnknown = activeAndUpcoming.some((o) => computeStatus(o, now) === 'unknown');
+
+  // The strip counts the pins the resident already has, through the same matcher the cards use.
+  const pinnedOutageCount = activeAndUpcoming.filter((outage) => outageHasFavorite(outage)).length;
+  const pinnedText = pinnedSummaryText(favorites.length, pinnedOutageCount);
+  const snapshotStamp = formatSnapshotStamp(snapshotAt ?? null, now.getTime(), { fixtures });
 
   const groupedByCity = new Map<string, Outage[]>();
   for (const outage of filteredOutages) {
@@ -362,6 +386,27 @@ export default function Dashboard({
 
       <SourceHealthBanner sourceStatus={sourceStatus} />
 
+      {pinnedText !== null && (
+        <div className="mb-8 flex flex-col gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p role="status" className="flex items-start gap-2 text-base font-semibold text-blue-900">
+            <Pin className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" aria-hidden="true" />
+            <span>{pinnedText}</span>
+          </p>
+          <button
+            type="button"
+            aria-pressed={showOnlyFavorites}
+            onClick={() => {
+              setStatusFilter('all');
+              updateUrl('all', searchQuery, providerFilter);
+              setShowOnlyFavorites((value) => !value);
+            }}
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-blue-300 bg-white px-4 py-2.5 text-base font-semibold text-blue-800 transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:w-auto"
+          >
+            {showOnlyFavorites ? 'Show all areas' : 'Show pinned only'}
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8 mb-8 flex flex-col gap-6">
         <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 xl:flex-row xl:items-start">
           {/* LEFT SIDE: Branding and Metadata */}
@@ -375,12 +420,14 @@ export default function Dashboard({
                 {sourceLabel ?? (
                   <>
                     Source: Maynilad and Manila Water · Updated:{' '}
-                    {now.toLocaleTimeString('en-PH', {
-                      timeZone: 'Asia/Manila',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      hour12: true,
-                    })}
+                    {snapshotStamp.kind === 'exact' ? (
+                      <>
+                        <time dateTime={snapshotStamp.iso}>{snapshotStamp.time}</time>
+                        {mounted ? <span> ({snapshotStamp.relative})</span> : null}
+                      </>
+                    ) : (
+                      snapshotStamp.label
+                    )}
                   </>
                 )}
               </span>
@@ -454,7 +501,8 @@ export default function Dashboard({
               <input
                 type="text"
                 className="block w-full rounded-xl border border-transparent bg-slate-50 py-3 pl-12 pr-4 text-lg leading-6 placeholder-zinc-500 transition-all focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Search by city, barangay, or reason..."
+                aria-label="Search advisories"
+                placeholder="Search by city, barangay, or reason…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);

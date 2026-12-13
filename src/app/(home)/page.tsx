@@ -21,6 +21,8 @@ type PageData = {
   sourceErrors: Array<string>;
   truncated: boolean;
   sourceStatus?: SourceHealthMap;
+  /** Stored snapshot time in ms, or null when this response carries fixtures instead. */
+  snapshotAt: number | null;
 };
 
 
@@ -94,6 +96,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       freshness: 'fresh',
       sourceErrors: ['fixtures mode — not live data'],
       truncated: false,
+      snapshotAt: null,
       ...(fixtureHealth ? { sourceStatus: fixtureHealth } : {}),
     };
   } else if (DEV && process.env.GEMINI_API_KEY === undefined) {
@@ -103,6 +106,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       freshness: 'fresh',
       sourceErrors: ['fixtures mode — not live data (dev fallback, no GEMINI_API_KEY)'],
       truncated: false,
+      snapshotAt: null,
     };
   } else {
     const gemini = await getCachedGeminiOutages();
@@ -117,10 +121,11 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       sourceErrors,
       truncated: false,
       sourceStatus: gemini.sourceStatus,
+      snapshotAt: gemini.fetchedAt,
     };
   }
 
-  const { outages, freshness, sourceErrors, sourceStatus } = pageData;
+  const { outages, freshness, sourceErrors, sourceStatus, snapshotAt } = pageData;
 
   const mayniladError = sourceErrors.find(
     (e) =>
@@ -153,6 +158,8 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
           sourceErrors={sourceErrors}
           sourceLabel={sourceLabel}
           sourceStatus={sourceStatus}
+          snapshotAt={snapshotAt}
+          fixtures={isFixtures}
         />
       </Suspense>
 

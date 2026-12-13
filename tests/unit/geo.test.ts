@@ -33,3 +33,35 @@ describe('getCityCoords', () => {
     expect(getCityCoords('Atlantis')).toBeUndefined();
   });
 });
+
+describe('Rizal municipal coordinates', () => {
+  const towns: Array<[string, string]> = [
+    ['Baras', 'Baras, Rizal'],
+    ['Binangonan', 'Binangonan, Rizal'],
+    ['Cardona', 'Cardona, Rizal'],
+    ['Jalajala', 'Jalajala, Rizal'],
+    ['Morong', 'Morong, Rizal'],
+    ['Teresa', 'Teresa, Rizal'],
+  ];
+
+  it('has a pin for each of the six Rizal towns, with and without the province suffix', () => {
+    for (const [plain, suffixed] of towns) {
+      for (const label of [plain, suffixed]) {
+        const coords = getCityCoords(label);
+        if (!coords) throw new Error(`no coordinates for ${label}`);
+
+        const [lat, lng] = coords;
+        expect(lat).toBeGreaterThanOrEqual(14.3);
+        expect(lat).toBeLessThanOrEqual(14.85);
+        expect(lng).toBeGreaterThanOrEqual(121.1);
+        expect(lng).toBeLessThanOrEqual(121.4);
+      }
+    }
+  });
+
+  it('keeps the six towns apart, so the closest-city lookup stays meaningful', () => {
+    const points = towns.map(([plain]) => getCityCoords(plain));
+    const keys = new Set(points.map((point) => point?.join(',')));
+    expect(keys.size).toBe(towns.length);
+  });
+});

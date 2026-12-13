@@ -1,6 +1,6 @@
 # PRD.md — TubigWatch product requirements
 
-Status: v1 live. The Maynilad Recovery Upgrade (Passes 1–3.4) is shipped: the Pass 0 partial-source wipeout is fixed and closed, Maynilad is read by a local headed sync, and the cloud cron reads Manila Water only. Open items are listed in Section 6 and none of them is a lost-data defect. This document covers the shipped product and that upgrade.
+Status: v1 live. The Maynilad Recovery Upgrade (Passes 1–3.4) is shipped: the Pass 0 partial-source wipeout is fixed and closed, Maynilad is read by a local headed sync, and the cloud cron reads Manila Water only. Pass 4 shipped the resident UX polish: an honest snapshot time in the header, forgiving search, a pinned areas summary strip and the six missing Rizal coordinates. Open items are listed in Section 6 and none of them is a lost-data defect. This document covers the shipped product and that upgrade.
 
 ## 1. Problem statement
 
@@ -124,7 +124,7 @@ Pass 3.2 (headed sync), Pass 3.3 (canonical cities) and Pass 3.4 (single-source 
 - Local cadence: **registered**. The Windows Task Scheduler job `TubigWatch-Maynilad-Sync` runs `npm run sync:maynilad` every 6 hours.
 - Cron isolation: **met in code and tests**, with the first production run still pending. `--source=manila-water` routes the run through `mergeSingleSourceSync`, which replaces only Manila Water rows and leaves `sourceStatus.maynilad` and `lastSuccessAt` untouched. Proven by `tests/unit/scrape-sources.test.ts` (9 tests, RED 8 failed / 1 passed, then GREEN 21/21 with `merge-snapshot.test.ts`) and by a CLI fail-fast check: `--source=both` printed `Unknown --source value "both". Use one of: manila-water, maynilad, all.` and exited 1 before any request.
 - Canonical cities: **met**. `/cities` shows 21 rows for 21 real cities from 23 legacy labels; a compound label splits, `Binganonan` becomes `Binangonan, Rizal`, `Montalban` becomes `Rodriguez, Rizal`, and `Paranaque` meets `Parañaque`.
-- Rizal map pins: **not met**. `CITY_COORDS` has no point for `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` or `Teresa`, although each is a canonical label. A map hand-off from those cities has no pin.
+- Rizal map pins: **met in Pass 4**. `CITY_COORDS` now carries a municipal-centre point for `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` and `Teresa`, so a map hand-off from any Rizal LGU in `CANONICAL_CITIES` has a pin. The two e2e 404 probes now use `atlantis-city`, because `binangonan` resolves to a real page.
 - Every port closed: **met**. Ports 3000 to 3004 answered `http=000` after each pass.
 
 Pass 3 status, criterion by criterion:
@@ -137,3 +137,12 @@ Pass 3 status, criterion by criterion:
 - All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0, build 0, e2e 0; ports 3000 to 3003 all `http=000`.
 - Pass 3.1 live dry-run: **degraded, quota-limited**. The local key answered 429 (quota exhausted) in 346 ms, and the helper returned 0 rows with a clean message and no secret in it. No grounded row has been produced yet, from this machine or from a runner.
 - Live Maynilad recovery: **pending**. Maynilad still answers 403 to every `/wp-json/interruptions/*` route and to `/wp/v2/posts` from this network, inside a real browser too. The product reports `unavailable`, which is honest. Verification must come from a GitHub Actions runner (`Scheduled Scrape`), which has not run yet.
+
+Pass 4 status, criterion by criterion (`127.0.0.1:3005`):
+
+- Snapshot freshness: **met**. `(home)/page.tsx` passes the stored snapshot time down as `snapshotAt`, and the header prints that time in Asia/Manila with a relative cue (`12m ago`). The absolute time is deterministic, so the server renders it; the relative cue waits for the mounted flag. A missing timestamp reads `Snapshot time unavailable`, or `Demo snapshot` in fixtures mode, so the browser clock is never shown as a snapshot time. Proven in `tests/unit/snapshot-freshness.test.ts` (6 tests).
+- Forgiving search: **met**. `matchesDashboardSearch()` folds diacritics and expands both sides through `canonicalCityLabels()`, so `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan` all find their rows, as does `nino` for `Sto. Niño`. Proven in `tests/unit/search-match.test.ts` (6 tests) and end to end in `tests/e2e/ux-convenience.spec.ts` on both projects.
+- Pinned areas strip: **met**. With no pins it renders nothing; with pins it says `All clear in your N pinned areas` or counts the outages that touch them, and one 44 px button toggles the `Pinned` filter. Proven in `tests/unit/pinned-summary.test.ts` (3 tests) and in the browser at 320 px with no horizontal overflow.
+- Rizal coordinates: **met**. Six new `CITY_COORDS` entries; `tests/unit/geo.test.ts` checks each one, with and without the province suffix, inside the Rizal bounding box.
+- Honesty rules: **met**. No `dangerouslySetInnerHTML`, no fabricated timestamp, no "no data" collapsed into "no outages", zero antislop violations in 89 files.
+- All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0 (283 Vitest in 30 files plus 35 node tests), build 0, e2e 0 (72 passed, 2 skipped, 0 failed); ports 3000–3005 all `http=000`.

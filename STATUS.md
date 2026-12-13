@@ -21,13 +21,15 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.3 | none | Canonical city labels: compound split, typo aliases, `/cities` history dedupe | COMPLETE |
 | 3.4 | none | Scheduled scrape reads Manila Water only, so the cloud cron cannot overwrite local Maynilad state | COMPLETE |
 | 3.5 | none | Docs-only sync: shipped resident UX features and the split ingestion pipeline recorded in the five markdown docs | COMPLETE |
+| 4 | `127.0.0.1:3005` | UX convenience polish: real snapshot freshness in the dashboard header, forgiving search, pinned areas summary strip, six Rizal coordinates | COMPLETE |
 
-Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
+Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
 ## 2. Pass log
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-13 | 4 | COMPLETE | Four resident conveniences. The dashboard header prints the stored snapshot time in Asia/Manila plus a relative cue, and never the browser clock (`formatSnapshotStamp` in `src/lib/utils/snapshot-freshness.ts`, fed by `snapshotAt` from `(home)/page.tsx`; a missing stamp reads `Snapshot time unavailable` or `Demo snapshot`). Search is now diacritic- and alias-forgiving (`matchesDashboardSearch` in `src/lib/utils/search-match.ts`), so `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan` find their rows. A `role="status"` strip above the controls summarises the pins and toggles the `Pinned` filter (`pinnedSummaryText` in `src/lib/utils/pinned-summary.ts`). `CITY_COORDS` gains Baras, Binangonan, Cardona, Jalajala, Morong and Teresa (39 → 45 keys total), and the two e2e 404 probes now use `atlantis-city`. RED `Test Files 4 failed (4), Tests 2 failed / 7 passed`, GREEN `24 passed (24)`. Five gates green, live `http=200` on port 3005 with CSP, `nosniff` and COOP headers, ports 3000–3005 all `http=000`, local commit only (no push). |
 | 2026-12-09 | 0-Scout | COMPLETE | Stack, folder layout and data flow confirmed against `ARCHITECTURE.md`. |
 | 2026-12-09 | 0-Clone-Verify | COMPLETE | HEAD `4b83439`, LF locked, `npm ci` exit 0, four gates green, Maynilad endpoints probed at HTTP 403. |
 | 2026-12-09 | 0-Adopt | COMPLETE | 101 skills in each skill tree, ignore and attributes hygiene, four memory files, gates green, no application code touched. |
@@ -693,18 +695,44 @@ Docs-only pass. `git diff --name-only` must list exactly the five markdown files
 
 Feature claims in the docs come from a direct read of `src/components/**`, `src/app/**` and `src/lib/utils/**` during this pass. Three details differ from the feature names in the pass spec and are recorded as they are: there is no separate "My Areas" panel (pins plus a `Pinned` filter), the dashboard search has no alias or fuzzy matching (that lives in `city-canonical.ts` for city labels only), and the compact freshness line prints the browser clock rather than the snapshot time. Six Rizal towns are canonical labels with no coordinate in `CITY_COORDS`.
 
+## 7.10 Pass 4 verification evidence (verbatim)
+
+```
+RED   Test Files  4 failed (4)
+      Tests  2 failed | 7 passed (9)
+GREEN Test Files  4 passed (4)
+      Tests  24 passed (24)
+
+typecheck=0
+lint=0        antislop: no violations in 89 file(s).
+test=0        Vitest: Test Files 30 passed (30), Tests 283 passed (283); node --test: 35 pass, 0 fail
+build=0
+e2e=0         72 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+
+http=200 on http://127.0.0.1:3005/?source=fixtures
+Content-Security-Policy: default-src 'self'; ...; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+X-Content-Type-Options: nosniff
+Cross-Origin-Opener-Policy: same-origin
+
+3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
+Two e2e probes changed because the coordinate table changed the answer: `/city/binangonan` now resolves to a real page, so the unknown-city probes use `/city/atlantis-city` and `/city/atlantis-city-rizal` and keep their exact 404 assertion.
+
 ## 8. Backlog
+
+Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
 
 Closed and removed from this list in Pass 3.5: the headed Maynilad sync (verified live on Windows 11 by the operator), the cron-versus-local conflict (Pass 3.4), the 23-row `/cities` label defects (Pass 3.3), the `parse-html-table.ts` `lastIndex` leak (Pass 3.2.4), and the Pass 0 partial-source wipeout (fixed in Pass 1 and no longer reachable from the scheduled job).
 
 Still open:
 
 - **The real workflow run.** The `Scheduled Scrape` job has not run with `--source=manila-water` yet, so production preservation of Maynilad health is proven by unit tests and by the code path, not in production Redis.
-- **Rizal coordinates.** `getCityCoords()` keeps no point for `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` or `Teresa`, so a map hand-off from one of those cities has no pin. Adding them needs a decision, because two e2e tests rely on an unknown `binangonan` slug answering 404.
 - **Gemini fallback quota.** The local key answers 429, so no grounded row has been seen. Give it a key with quota before calling that path proven.
 - **JSON-LD structured data.** Blocked by the "no `dangerouslySetInnerHTML`" invariant. Needs a written exception before any markup is added.
 - **`src/lib/seo/sitemap.ts`** still writes `changeFrequency` and `priority`, which Google ignores.
 
 ## 9. Next action
 
-Xavi audits and pushes the local commits up to and including Pass 3.5, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which the `TubigWatch-Maynilad-Sync` Task Scheduler job now runs every 6 hours on this machine, and which the operator has already proven live (0 outages, freshness fresh, no source errors, 5 Manila Water outages preserved).
+Xavi audits and pushes the local commits up to and including Pass 4, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which the `TubigWatch-Maynilad-Sync` Task Scheduler job now runs every 6 hours on this machine, and which the operator has already proven live (0 outages, freshness fresh, no source errors, 5 Manila Water outages preserved).

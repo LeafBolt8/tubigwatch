@@ -192,16 +192,16 @@ test('canonical city page renders the compound fixture after redirect', async ({
 });
 
 test('unknown city slug returns a real 404', async ({ page }) => {
-  const response = await page.goto('/city/binangonan?source=fixtures');
+  const response = await page.goto('/city/atlantis-city?source=fixtures');
   expect(response?.status()).toBe(404);
 });
 
 test('legacy slug for an unknown city returns a real 404', async ({ page }) => {
-  // No Binangonan row exists in CITY_COORDS or the fixtures, so the slug cannot even resolve to a
+  // No atlantis row exists in CITY_COORDS or the fixtures, so the slug cannot even resolve to a
   // canonical label, let alone redirect. It must answer a real 404 instead of a 200 shell.
-  const response = await page.goto('/city/binangonan-rizal?source=fixtures');
+  const response = await page.goto('/city/atlantis-city-rizal?source=fixtures');
   expect(response?.status()).toBe(404);
-  expect(new URL(page.url()).pathname).toBe('/city/binangonan-rizal');
+  expect(new URL(page.url()).pathname).toBe('/city/atlantis-city-rizal');
 });
 
 test('compound fixture renders on both the Antipolo and Cainta city pages', async ({ page }) => {
