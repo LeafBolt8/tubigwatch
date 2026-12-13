@@ -20,6 +20,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.2.4 | none | `parse-html-table.ts` resets `lastIndex` before each row scan | COMPLETE |
 | 3.3 | none | Canonical city labels: compound split, typo aliases, `/cities` history dedupe | COMPLETE |
 | 3.4 | none | Scheduled scrape reads Manila Water only, so the cloud cron cannot overwrite local Maynilad state | COMPLETE |
+| 3.5 | none | Docs-only sync: shipped resident UX features and the split ingestion pipeline recorded in the five markdown docs | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -33,6 +34,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 1 | COMPLETE | Idempotent normalization, `mergeSnapshot` carry-forward, stored `sourceStatus`, source-health banner. Gates green, ports closed. |
 | 2026-12-09 | 2 | COMPLETE | Dual-transport Maynilad ingestion (`WafBlockedError` + one lazily opened Playwright session per run), Playwright Chromium in the scrape workflow, six new offline tests. Gates green, ports 3000/3001/3002 closed. Live data still blocked by Cloudflare. |
 | 2026-12-09 | 3 | COMPLETE | Source-health E2E coverage, banner heading semantics, root OG/viewport metadata. Five gates green, ports 3000–3003 closed, local commit only (no push). |
+| 2026-12-13 | 3.5 | COMPLETE | Docs-only pass, no application code touched. Audited `src/components/**`, `src/app/**` and `src/lib/utils/**` and recorded only what is present: pin buttons plus the `Pinned` filter over `localStorage` `tubigwatch_favorites_v2` (no separate "My Areas" panel), `live-countdown.tsx` second-by-second `Starts in` and `Restores in` cues, `navigator.share` with a clipboard fallback plus a copy button, case-insensitive substring search (no alias matching), a diacritic-folding `/cities` search with All/Active/Scheduled/Quiet filters, the single-line `Source: … · Updated: …` header, and `CITY_COORDS` covering only six Rizal towns. Recorded the operator-verified live `npm run sync:maynilad` run and the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours. Lint gate green, ports 3000–3004 closed, local commit only (no push). |
 | 2026-12-12 | 3.4 | COMPLETE | The cloud cron overwrote the local Maynilad sync: GitHub Actions ran both sources, failed Maynilad with a Cloudflare 403, and wrote `sourceStatus.maynilad = unavailable` over the `ok` health that `npm run sync:maynilad` had just recorded from a residential IP. `scripts/scrape.ts` now takes `--source=<manila-water|maynilad|all>` or `SCRAPE_SOURCES`; a single-source run goes through `mergeSingleSourceSync` and leaves the other source's rows, health and `lastSuccessAt` untouched. `mergeSingleSourceSync` is generic over `concessionaire`. No flag still reads both sources, exactly as before. The workflow runs `--source=manila-water` and no longer installs Playwright Chromium. New `tests/unit/scrape-sources.test.ts` (9 tests), RED 8 failed / 1 passed → GREEN 21/21 with `merge-snapshot.test.ts`. Five gates green, ports 3000–3004 closed. No Redis write and no browser launch. |
 | 2026-12-10 | 3.3 | COMPLETE | `/cities` listed 23 rows for 21 real cities. New `src/lib/utils/city-canonical.ts` holds one display name per LGU plus two aliases (`Binganonan` → `Binangonan, Rizal`, `Montalban` → `Rodriguez, Rizal`). `canonicalCityLabels()` splits a compound label, copies its trailing province onto each part and folds diacritics, so `Angono and Binangonan, Rizal` becomes two cities, `Paranaque` becomes `Parañaque`, and `Morong` becomes `Morong, Rizal`. Wired into the city directory, the city page matcher, the sitemap, the dashboard city filter, `mergeSnapshot` and `archiveOutages`. RED 3 failed / 14 passed → GREEN 17/17. Five gates green, ports 3000–3004 closed. No Redis write and no browser launch. |
 | 2026-12-10 | 3.2.4 | COMPLETE | `parse-html-table.ts` keeps module-level `/g` regexes. A thrown `ParseError` left `TR_RE.lastIndex` mid-scan, so the next parse started partway into its input and returned fewer rows or none, with no error. `collectRows` now sets `TR_RE.lastIndex = 0` and `TD_RE.lastIndex = 0` at entry, and `parseHtmlTable` resets `TH_RE.lastIndex` before the header scan. New `tests/unit/parse-html-table.test.ts` proves it: a malformed table throws, then a valid two-row table parses in full with no resync call. The `resyncParser()` workaround is removed from `maynilad.test.ts`. RED 2 failed / 42 passed → GREEN 44/44. Five gates green (the first e2e run had one flaky map-popup failure that passed alone and in the re-run), ports 3000–3004 closed. No live request and no Redis write. |
@@ -42,7 +44,7 @@ Ports 3000, 3001, 3002, 3003 and 3004 are all closed at this checkpoint. Only on
 | 2026-12-09 | 3.2 | COMPLETE | Local headed-browser sync: `npm run sync:maynilad` opens a visible browser, clears the Cloudflare challenge once, and reads the official Maynilad endpoints. `mergeSingleSourceSync()` replaces only Maynilad rows and keeps Manila Water intact; a failed fetch writes nothing. Three new offline tests (RED 3 failed → GREEN 11/11). Five gates green, ports 3000–3004 closed, no dev server started, local commit only (no push). The headed run itself was not executed. |
 | 2026-12-09 | 3.1 | COMPLETE | Search-grounded Gemini fallback (`fetchMayniladGeminiFallback`), optional `fallbackUsed` health field, a distinct banner sentence, scraper wiring and `GEMINI_API_KEY` in the workflow. RED 8 failed → GREEN 20/20; five gates green, ports 3000–3004 closed, local commit only (no push). Live key is quota-limited (429), so no grounded row is verified yet. |
 
-## 3. Open defect
+## 3. Maynilad WAF: state of the defect
 
 Maynilad's three WP REST endpoints answer HTTP 403 with a Cloudflare challenge page. Full evidence in `ARCHITECTHANDOFF.md` Section A.3.
 
@@ -685,35 +687,24 @@ E2E=0
 
 Ports: 3000, 3001, 3002, 3003 and 3004 all answered `http=000`. No dev server was started, no visible browser window opened and no Redis write made during this pass.
 
+## 7.9 Pass 3.5 verification evidence
+
+Docs-only pass. `git diff --name-only` must list exactly the five markdown files, `npm run lint` must exit 0 with 0 errors, 0 warnings and 0 antislop violations, ports 3000–3004 must all answer `http=000`, and no `.tmp-*` file may exist. No `.ts`, `.tsx`, `.mjs`, `.json` or `.yml` file is edited.
+
+Feature claims in the docs come from a direct read of `src/components/**`, `src/app/**` and `src/lib/utils/**` during this pass. Three details differ from the feature names in the pass spec and are recorded as they are: there is no separate "My Areas" panel (pins plus a `Pinned` filter), the dashboard search has no alias or fuzzy matching (that lives in `city-canonical.ts` for city labels only), and the compact freshness line prints the browser clock rather than the snapshot time. Six Rizal towns are canonical labels with no coordinate in `CITY_COORDS`.
+
 ## 8. Backlog
 
-The `parse-html-table.ts` `lastIndex` bug from Pass 3.2.3 is fixed in Pass 3.2.4, and its `resyncParser()` test workaround is gone.
+Closed and removed from this list in Pass 3.5: the headed Maynilad sync (verified live on Windows 11 by the operator), the cron-versus-local conflict (Pass 3.4), the 23-row `/cities` label defects (Pass 3.3), the `parse-html-table.ts` `lastIndex` leak (Pass 3.2.4), and the Pass 0 partial-source wipeout (fixed in Pass 1 and no longer reachable from the scheduled job).
 
-The cron-versus-local conflict is fixed in Pass 3.4: the scheduled workflow reads Manila Water only, so a datacenter Cloudflare block can no longer reset the Maynilad health a local sync recorded. What is still unproven is the real workflow run; see the next action below.
+Still open:
 
-The city-name defects behind the 23-row `/cities` page are fixed in Pass 3.3: compound labels split, the `Binganonan` typo and the `Montalban` old name resolve, and the directory, city page, sitemap and dashboard filter all read canonical labels. Existing Redis rows need no rewrite.
-
-Still open: `getCityCoords()` keeps no coordinate for `Binangonan`, `Morong`, `Baras`, `Cardona`, `Jalajala` or `Teresa`, so a map hand-off from one of those cities has no pin. The canonical table deliberately stays out of `CITY_COORDS`, because two e2e tests rely on an unknown `binangonan` slug answering 404.
-
-Pass 3.2 is done offline; the headed run is still unproven:
-
-- Run `npm run sync:maynilad -- --dry-run` on a machine with a visible desktop. The window now opens on the protected `emergency` route; click the Cloudflare checkbox if it appears and confirm the printed outage, city and barangay counts.
-- If the window stays on the challenge past 90 s, raise the wait with `--timeout-ms=180000`.
-- Then run `npm run sync:maynilad` once to refresh `last-known-good-outages`, and confirm that Manila Water rows and health survive.
-- If Edge is missing, the session falls back to Playwright's bundled Chromium; both are fine.
-
-Pass 3.1 code is done; the runner check is still open:
-
-- Push `main`, then read the `Scheduled Scrape` job log on GitHub Actions. It is the only place that can answer whether a GitHub-hosted runner passes Maynilad's WAF.
-- If the runner is blocked, the new Gemini fallback runs next. Confirm in the log whether it returns rows, and whether `GEMINI_API_KEY` has quota there.
-- The local key is quota-limited (429), so a real grounded row has never been seen. Give the fallback a key with quota before calling it proven.
-- If a runner is allowed: confirm a real snapshot arrives, then confirm the healthy dashboard shows no banner.
-
-Open follow-ups, not done in Pass 3:
-
-- JSON-LD structured data is blocked by the "no `dangerouslySetInnerHTML`" invariant. Needs a written exception before any markup is added.
-- `src/lib/seo/sitemap.ts` still writes `changeFrequency` and `priority`, which Google ignores.
+- **The real workflow run.** The `Scheduled Scrape` job has not run with `--source=manila-water` yet, so production preservation of Maynilad health is proven by unit tests and by the code path, not in production Redis.
+- **Rizal coordinates.** `getCityCoords()` keeps no point for `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` or `Teresa`, so a map hand-off from one of those cities has no pin. Adding them needs a decision, because two e2e tests rely on an unknown `binangonan` slug answering 404.
+- **Gemini fallback quota.** The local key answers 429, so no grounded row has been seen. Give it a key with quota before calling that path proven.
+- **JSON-LD structured data.** Blocked by the "no `dangerouslySetInnerHTML`" invariant. Needs a written exception before any markup is added.
+- **`src/lib/seo/sitemap.ts`** still writes `changeFrequency` and `priority`, which Google ignores.
 
 ## 9. Next action
 
-Xavi audits and pushes the Pass 3.3 commit (and the earlier ones), checks `/cities` on the deployed site for 21 rows, then verifies the `Scheduled Scrape` GitHub Actions run. Maynilad live data stays blocked from this network until its WAF allows the runner; when the direct feed is blocked, the scrape now tries the search-grounded fallback before it falls back to carry-forward. The product reports that state honestly.
+Xavi audits and pushes the local commits up to and including Pass 3.5, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which the `TubigWatch-Maynilad-Sync` Task Scheduler job now runs every 6 hours on this machine, and which the operator has already proven live (0 outages, freshness fresh, no source errors, 5 Manila Water outages preserved).

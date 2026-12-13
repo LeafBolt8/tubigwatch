@@ -215,7 +215,7 @@ Anti-slop guardrail — `node scripts/check-antislop.mjs` (part of `npm run lint
 - Rules live in `scripts/antislop-rules.mjs`; the CLI accepts `--glass-cap=N`, `--json`, `--quiet`.
 - `DEFAULT_GLASS_CAP` caps backdrop-blur elements per file. Exceeding it is a violation.
 - Directory and path defaults (`DEFAULT_IGNORE_DIRS`, `DEFAULT_IGNORE_PATH_RE`) skip build output, vendored copies and test/spec files.
-- Current state: no violations in 79 files. A violation exits 1 and fails the build.
+- Current state: no violations in 86 files. A violation exits 1 and fails the build.
 - Google Modern Web Guidance baseline applies to every UI change in Passes 1 and 3.
 
 Existing `/public/**` files (complete list):
@@ -231,6 +231,20 @@ public/sw.js
 ```
 
 Service worker `public/sw.js` caches the shell and the last successful dashboard response. The offline view shows cached data with a prominent last-updated time and an offline banner. No fake spinners.
+
+### C.1 Shipped resident UX (audited in Pass 3.5)
+
+Every row below was read in the source, not assumed. Where the code differs from the feature name the passport uses, the difference is stated.
+
+| Feature | Files | Verified behaviour |
+|---|---|---|
+| Pinned areas | `src/components/outage-card.tsx` (`useOutageFavorites`), `src/components/dashboard.tsx`, `src/lib/utils/push-sync.ts` | Pin and unpin on a city heading and on each barangay tag. Favorites live in `localStorage` under `tubigwatch_favorites_v2` and are read through `useSyncExternalStore`, so two tabs stay in step. A `Pinned` pill filters the list, and a pin is also a sort key: nearest city, then pinned city, then a city with a pinned barangay, then alphabetical. `syncPushSubscription()` re-posts the stored favorites to `/api/push/subscribe` after a pin changes. Pins are saved areas, but there is **no separate "My Areas" summary panel**: the pinned state shows as a filled pin, a ring on the card and the `Pinned` filter. |
+| Relative countdown | `src/components/live-countdown.tsx`, used by `outage-card.tsx` | A client component that ticks every second and prints `Starts in hh:mm:ss` on a scheduled outage and `Restores in hh:mm:ss` on an active one. It returns `null` until the first tick (so server and client agree) and also `null` once the target time has passed. |
+| Share and copy | `src/components/outage-card.tsx` | A share button builds a plain-text advisory and calls `navigator.share` with a title, the text and the site origin. Without the Web Share API it writes the same text to the clipboard with `navigator.clipboard.writeText` and shows an alert. A cancelled share sheet is caught and logged, not treated as an error. A second button copies a shorter one-line summary. |
+| Free-text search | `src/components/dashboard.tsx` | Case-insensitive substring match over `reason`, every barangay `city` and every barangay `name`. It keeps unrelated query parameters and writes the URL with `replaceState`. **No alias or fuzzy matching here**: the misspelling tolerance lives in the city canonicaliser, not in this box, so `binganonan` does not find `Binangonan` through search alone. |
+| `/cities` directory | `src/app/cities/cities-directory.tsx`, `src/lib/utils/city-directory.ts` | Alphabetical by display label (`localeCompare` with `sensitivity: 'base'`) before any client filter, so the default order is stable. The search box folds diacritics (`NFD` plus a combining-mark strip) before an `includes` test, so `paranaque` finds `Parañaque`. Four filter pills: All, Active, Scheduled, Quiet. Each row shows its active and scheduled counts or `Quiet`, and its newest advisory date, or `No dated advisory`. |
+| Feed freshness | `src/app/(home)/page.tsx`, `src/components/source-health-banner.tsx`, `src/components/dashboard.tsx` | One compact header line, `Source: Maynilad and Manila Water · Updated: <time>`. A stale or unavailable page adds a `Source unavailable:` line with the joined source errors. The `role="status"` banner adds the per-source sentence and the last confirmed time in Asia/Manila, and renders nothing when both feeds are `ok`. **The header time is the browser clock, not the snapshot time**: the per-feed success times live only in the banner, and only when a feed is degraded. |
+| City coordinates | `src/lib/utils/geo.ts`, `src/lib/utils/city-canonical.ts` | `CITY_COORDS` carries 39 keys and `COORDS_BY_CITY_KEY` resolves any spelling through `cityKey`. Rizal is covered for Antipolo, Angono, Cainta, Rodriguez, San Mateo and Taytay only. `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` and `Teresa` are canonical labels in `CANONICAL_CITIES` but have **no coordinate**, so `/map` and the `Near Me` nearest-city pick have no point for them. The canonical table stays out of `CITY_COORDS` on purpose: two e2e tests need an unknown `binangonan` slug to answer 404. |
 
 ---
 
@@ -322,7 +336,9 @@ UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when
 - `src/lib/ingestion/maynilad-browser.ts` imports `playwright` dynamically (`await import('playwright')`), so no Next.js bundle pulls a browser driver. It opens headless Chromium on the Maynilad origin, waits up to 20 s for the interstitial title to clear, then runs same-origin `fetch(url, { credentials: 'include' })` inside the page. `close()` is idempotent and also runs when opening fails.
 - `.github/workflows/scrape.yml` installed `npx playwright install chromium` for this transport until Pass 3.4. It no longer does: the workflow now reads Manila Water only (Section D.7), so no browser is needed on the runner. `npx playwright install chromium` is still required on any machine that runs `npm run sync:maynilad` locally.
 
-Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. The transport is correct and tested offline; whether Maynilad's WAF lets a GitHub Actions runner through is unverified.
+Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. Whether Maynilad's WAF lets a GitHub Actions runner through is still unverified.
+
+The headed transport is now proven on a residential IP. The operator ran `npm run sync:maynilad -- --dry-run` and then `npm run sync:maynilad` on Windows 11 and both succeeded: the run printed `0 outage(s)`, `Freshness: fresh`, `Source errors: none`, `Maynilad health: ok`, and `Manila Water preserved: 5 outages`. So the visible-window clearance works against the live WAF, and the single-source merge kept the other concessionaire intact. The scheduled workflow does not use this transport at all (Section D.7).
 
 ### D.6 City canonicalisation (Pass 3.3)
 
@@ -347,6 +363,7 @@ Read-time callers: `buildCityDirectory` (`/cities`), `rawCityLabelsInOutages` (s
 - Both sources selected: the run follows the original `mergeSnapshot` path unchanged, including `archiveOutages(result.mergedRaw)`.
 - `scripts/scrape.ts` no longer builds its Redis client at import time (`createRedis()` is called inside `main()` and `runSingleSource()`), so a unit test can import the parser without Redis side effects or stderr noise. The `main()` call is guarded by `import.meta.url === pathToFileURL(process.argv[1]).href`.
 - `.github/workflows/scrape.yml` runs `npx --yes tsx scripts/scrape.ts --source=manila-water` and no longer installs Playwright Chromium. The `GEMINI_API_KEY` secret stays wired but is unused on that path.
+- Local cadence: a Windows Task Scheduler job named `TubigWatch-Maynilad-Sync` runs `npm run sync:maynilad` every 6 hours on this machine. The cloud cron and the local job therefore keep the two halves of the snapshot current on their own schedules, and neither can reset the other's health.
 
 ### D.8 Route map (19 routes in the last `next build`)
 
@@ -488,6 +505,8 @@ Pass 3.4 completion snapshot (2026-12-12, no dev port):
 - Verified from the CLI: `npx --yes tsx scripts/scrape.ts --source=both` printed `Unknown --source value "both". Use one of: manila-water, maynilad, all.` plus the usage line and the stack, exit 1, with no request and no Redis call.
 - Gates: typecheck 0, lint 0 (0 errors, 0 warnings, antislop 86 files, 0 violations), test 0 (266 Vitest in 27 files + 35 `node --test`), build 0, e2e 0 (66 passed, 2 skipped, 0 failed). Ports 3000 to 3004 all `http=000`; no Redis write, no headed window.
 - Still unproven: the real workflow run. A GitHub Actions run with `--source=manila-water` has not executed yet, so the preserved-health result is proven in unit tests and by code path only, not in production Redis.
+
+Pass 3.5 confirmation (2026-12-13), recorded against the earlier snapshots: the headed sync that Passes 3.2 through 3.2.1 left "unproven" is now proven. The operator ran `npm run sync:maynilad -- --dry-run` and then `npm run sync:maynilad` on Windows 11 and both printed `0 outage(s)`, `Freshness: fresh`, `Source errors: none`, `Maynilad health: ok` and `Manila Water preserved: 5 outages`. A Windows Task Scheduler job named `TubigWatch-Maynilad-Sync` repeats the real run every 6 hours. Read the "still unproven" lines in those snapshots as history.
 
 Pass 2 entry conditions (all were true before the first edit on `127.0.0.1:3002`):
 

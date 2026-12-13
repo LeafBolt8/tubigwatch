@@ -1,6 +1,6 @@
 # PRD.md — TubigWatch product requirements
 
-Status: v1 live, with one open production defect. This document covers the shipped product and the Maynilad Recovery Upgrade (Passes 1–3).
+Status: v1 live. The Maynilad Recovery Upgrade (Passes 1–3.4) is shipped: the Pass 0 partial-source wipeout is fixed and closed, Maynilad is read by a local headed sync, and the cloud cron reads Manila Water only. Open items are listed in Section 6 and none of them is a lost-data defect. This document covers the shipped product and that upgrade.
 
 ## 1. Problem statement
 
@@ -8,12 +8,13 @@ Metro Manila households get water from two concessionaires: Maynilad and Manila 
 
 TubigWatch is a Progressive Web App that merges both concessionaires into one dashboard with per-barangay pages, a map, an offline cache, and Web Push alerts.
 
-Current production defect:
+Resolved defect (Pass 0, kept as history):
 
-- Maynilad's public WP REST endpoints (`/wp-json/interruptions/{emergency,scheduled,rotational}`) answer every request from this network with HTTP 403 and a Cloudflare "Just a moment..." challenge page. A browser User-Agent does not change the result.
-- `src/lib/ingestion/maynilad.ts` therefore throws on `!res.ok`, `scripts/scrape.ts` catches the error, and the merged list contains only Manila Water rows.
-- The save guard is `normalized.length > 0`, so a Manila-Water-only snapshot **replaces** the previous snapshot, which may still hold real Maynilad outages. The timestamp is refreshed.
-- Result: Maynilad outages disappear from the product with no warning, and the 36-hour staleness check cannot detect it. This violates the invariant "never collapse 'no data' into 'no outages'".
+- Maynilad's public WP REST endpoints (`/wp-json/interruptions/{emergency,scheduled,rotational}`) answer a scripted request with HTTP 403 and a Cloudflare "Just a moment..." challenge page. A browser User-Agent did not change the result.
+- At that time `src/lib/ingestion/maynilad.ts` threw on `!res.ok`, `scripts/scrape.ts` caught the error, and the merged list held only Manila Water rows. The save guard was the merged total, so a Manila-Water-only snapshot **replaced** a snapshot that still held real Maynilad outages, and the timestamp was refreshed. Maynilad outages disappeared with no warning, which broke the invariant "never collapse 'no data' into 'no outages'".
+- Fixed in Pass 1: `mergeSnapshot` models a per-source failure, carries the last known rows inside 36 hours and records per-source health.
+- Fixed again in Pass 3.4 for the scheduled path: the cloud cron now reads Manila Water only (`--source=manila-water`) through `mergeSingleSourceSync`, so it cannot write Maynilad health at all. Maynilad rows come from `npm run sync:maynilad` on a residential IP, which the operator has run live on Windows 11 and which a `TubigWatch-Maynilad-Sync` Task Scheduler job repeats every 6 hours.
+- What the WAF still blocks is the *unattended* Maynilad read from a datacenter IP. The product reports that honestly instead of guessing.
 
 ## 2. Non-goals
 
@@ -44,6 +45,16 @@ Current production defect:
 
 **FR-6 Preserve what already ships.** GIS map (`/map`, Leaflet plus `public/data/barangays-lowres.geojson`), SEO city and barangay pages, `robots.txt`, `sitemap.xml`, offline PWA shell, and Web Push subscriptions stay working.
 
+**FR-7 Resident convenience features.** Already shipped, and documented from a source read in Pass 3.5:
+
+- Pinned cities and barangays, saved in `localStorage` under `tubigwatch_favorites_v2`, exposed as a `Pinned` filter and as a sort key, and re-sent to the push subscription when a pin changes (`src/components/outage-card.tsx`, `src/lib/utils/push-sync.ts`).
+- A live relative countdown on each card: `Starts in hh:mm:ss` when scheduled, `Restores in hh:mm:ss` when active, hidden once the time has passed (`src/components/live-countdown.tsx`).
+- Share through `navigator.share`, with a clipboard fallback plus a separate copy button (`src/components/outage-card.tsx`).
+- Case-insensitive search over reason, city and barangay, and a city directory that searches with diacritic folding and filters by All, Active, Scheduled and Quiet, in a stable alphabetical order (`src/components/dashboard.tsx`, `src/app/cities/cities-directory.tsx`, `src/lib/utils/city-directory.ts`).
+- One compact freshness line on the dashboard, with per-source detail in the health banner only when a feed is not `ok`.
+
+**FR-8 Canonical city labels.** One display name per LGU, with compound splitting, a diacritic fold and two spelling aliases, applied on read and on write so a typo never becomes a second city row (`src/lib/utils/city-canonical.ts`).
+
 ## 5. Security, performance and accessibility requirements
 
 Security:
@@ -68,7 +79,7 @@ CI:
 
 ## 6. Acceptance criteria
 
-Status after Pass 3 (2026-12-09): all three passes are implemented and their gates are green on a local commit; the one criterion still open is live Maynilad data, which depends on a GitHub Actions runner passing the WAF, not on code.
+Status after Pass 3.5 (2026-12-13): the criteria through Pass 3.4 are met and their gates are green on local commits. Live Maynilad data now arrives through the local headed sync, which the operator has run successfully; what remains unproven is the scheduled workflow's first production run and the uniqueness of the labels below.
 
 Pass 1 (`127.0.0.1:3001`):
 
@@ -106,6 +117,15 @@ Pass 3.2 (no dev port), local headed-browser sync:
 - `--dry-run` prints the outage, city and barangay counts and writes nothing. Without it, the script needs Redis credentials and updates `last-known-good-outages` only when the fetch returned usable rows.
 - `mergeSingleSourceSync()` replaces only Maynilad rows. Manila Water rows and its stored health stay exactly as they were, and a failed local fetch returns `shouldWrite: false`, so it can never overwrite a good snapshot.
 - Three offline tests cover the merge before the code existed (RED 3 failed, then GREEN 11/11). All five gates are green and ports 3000 to 3004 are closed.
+
+Pass 3.2 (headed sync), Pass 3.3 (canonical cities) and Pass 3.4 (single-source cron), criterion by criterion:
+
+- Headed clearance: **met live**. The operator ran `npm run sync:maynilad -- --dry-run` and then `npm run sync:maynilad` on Windows 11. Both printed `0 outage(s)`, `Freshness: fresh`, `Source errors: none`, `Maynilad health: ok` and `Manila Water preserved: 5 outages`. A zero-row answer is a real answer, and the merge kept the other concessionaire intact.
+- Local cadence: **registered**. The Windows Task Scheduler job `TubigWatch-Maynilad-Sync` runs `npm run sync:maynilad` every 6 hours.
+- Cron isolation: **met in code and tests**, with the first production run still pending. `--source=manila-water` routes the run through `mergeSingleSourceSync`, which replaces only Manila Water rows and leaves `sourceStatus.maynilad` and `lastSuccessAt` untouched. Proven by `tests/unit/scrape-sources.test.ts` (9 tests, RED 8 failed / 1 passed, then GREEN 21/21 with `merge-snapshot.test.ts`) and by a CLI fail-fast check: `--source=both` printed `Unknown --source value "both". Use one of: manila-water, maynilad, all.` and exited 1 before any request.
+- Canonical cities: **met**. `/cities` shows 21 rows for 21 real cities from 23 legacy labels; a compound label splits, `Binganonan` becomes `Binangonan, Rizal`, `Montalban` becomes `Rodriguez, Rizal`, and `Paranaque` meets `Parañaque`.
+- Rizal map pins: **not met**. `CITY_COORDS` has no point for `Baras`, `Binangonan`, `Cardona`, `Jalajala`, `Morong` or `Teresa`, although each is a canonical label. A map hand-off from those cities has no pin.
+- Every port closed: **met**. Ports 3000 to 3004 answered `http=000` after each pass.
 
 Pass 3 status, criterion by criterion:
 
