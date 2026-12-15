@@ -228,11 +228,14 @@ public/icon.svg
 public/logo.jpg
 public/manifest.json
 public/sw.js
+public/tubigwatch.png
 ```
 
 Service worker `public/sw.js` caches the shell and the last successful dashboard response. The offline view shows cached data with a prominent last-updated time and an offline banner. No fake spinners.
 
-### C.1 Shipped resident UX (audited in Pass 3.5, refreshed in Pass 4)
+Brand logo (Pass 4.1): `public/tubigwatch.png` is a 2048×512 (4:1) wordmark. `src/components/dashboard.tsx` renders it as the only child of the single `<h1>` through `next/image` (`width={2048}`, `height={512}`, `alt="TubigWatch"`, `priority`, `sizes="(min-width: 640px) 224px, 192px"`, `className="h-12 w-auto object-contain sm:h-14"`). There is no `sr-only` copy, so screen readers announce `TubigWatch` once from the `alt` text and every `heading[name="TubigWatch"]` assertion still holds. The intrinsic dimensions keep CLS at 0 and the 4:1 box fits 320px with no horizontal overflow.
+
+### C.1 Shipped resident UX (audited in Pass 3.5, refreshed in Pass 4.1)
 
 Every row below was read in the source, not assumed. Where the code differs from the feature name the passport uses, the difference is stated.
 

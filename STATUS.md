@@ -22,6 +22,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 3.4 | none | Scheduled scrape reads Manila Water only, so the cloud cron cannot overwrite local Maynilad state | COMPLETE |
 | 3.5 | none | Docs-only sync: shipped resident UX features and the split ingestion pipeline recorded in the five markdown docs | COMPLETE |
 | 4 | `127.0.0.1:3005` | UX convenience polish: real snapshot freshness in the dashboard header, forgiving search, pinned areas summary strip, six Rizal coordinates | COMPLETE |
+| 4.1 | none | Replace the raw top-left header text with the `public/tubigwatch.png` logo inside the single `TubigWatch` `<h1>` | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -29,6 +30,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-15 | 4.1 | COMPLETE | The dashboard header's raw `TubigWatch` text is now `public/tubigwatch.png` (2048×512, 4:1) rendered by `next/image` inside the single `<h1>` with `alt="TubigWatch"`, `priority`, intrinsic `width={2048}`/`height={512}` and `h-12 w-auto object-contain sm:h-14`. No `sr-only` duplicate, so the heading keeps the accessible name `TubigWatch`. New `tests/e2e/brand-logo.spec.ts` (2 tests × 2 projects) proves the logo loads (`complete`, natural width ratio 4:1), the `<h1>` count is 1, and nothing overflows at 320px. RED 2 failed → GREEN 4 passed. Five gates green, ports 3000–3005 all `http=000`, no dev port, no Redis write, local commit only (no push). |
 | 2026-12-13 | 4 | COMPLETE | Four resident conveniences. The dashboard header prints the stored snapshot time in Asia/Manila plus a relative cue, and never the browser clock (`formatSnapshotStamp` in `src/lib/utils/snapshot-freshness.ts`, fed by `snapshotAt` from `(home)/page.tsx`; a missing stamp reads `Snapshot time unavailable` or `Demo snapshot`). Search is now diacritic- and alias-forgiving (`matchesDashboardSearch` in `src/lib/utils/search-match.ts`), so `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan` find their rows. A `role="status"` strip above the controls summarises the pins and toggles the `Pinned` filter (`pinnedSummaryText` in `src/lib/utils/pinned-summary.ts`). `CITY_COORDS` gains Baras, Binangonan, Cardona, Jalajala, Morong and Teresa (39 → 45 keys total), and the two e2e 404 probes now use `atlantis-city`. RED `Test Files 4 failed (4), Tests 2 failed / 7 passed`, GREEN `24 passed (24)`. Five gates green, live `http=200` on port 3005 with CSP, `nosniff` and COOP headers, ports 3000–3005 all `http=000`, local commit only (no push). |
 | 2026-12-09 | 0-Scout | COMPLETE | Stack, folder layout and data flow confirmed against `ARCHITECTURE.md`. |
 | 2026-12-09 | 0-Clone-Verify | COMPLETE | HEAD `4b83439`, LF locked, `npm ci` exit 0, four gates green, Maynilad endpoints probed at HTTP 403. |
@@ -719,6 +721,26 @@ Cross-Origin-Opener-Policy: same-origin
 ```
 
 Two e2e probes changed because the coordinate table changed the answer: `/city/binangonan` now resolves to a real page, so the unknown-city probes use `/city/atlantis-city` and `/city/atlantis-city-rizal` and keep their exact 404 assertion.
+
+## 7.11 Pass 4.1 verification evidence (verbatim)
+
+```
+RED   (Desktop Chrome, tests/e2e/brand-logo.spec.ts) 2 failed, E2E_EXIT=1
+GREEN 4 passed (2 tests × Desktop Chrome + Mobile Safari)
+
+typecheck=0
+lint=0        antislop: no violations in 89 file(s).
+test=0        Vitest: Test Files 30 passed (30), Tests 283 passed (283); node --test: 35 pass, 0 fail
+build=0
+e2e=0         76 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+
+public/tubigwatch.png: 2048x512 PNG
+next/image optimizer: w=256 -> 256x64, w=384 -> 384x96, w=2048 -> 2048x512
+3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
+No dev server port was used for the pass; the one temporary `npx next start` on 3005 was only to inspect the optimizer output and was stopped.
 
 ## 8. Backlog
 

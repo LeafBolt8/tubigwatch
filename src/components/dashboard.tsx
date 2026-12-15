@@ -9,6 +9,7 @@ import { Info, Map as MapIcon, MapPin, Pin, Search, X } from 'lucide-react';
 import EnablePush from '@/components/enable-push';
 import OutageCard, { useOutageFavorites } from '@/components/outage-card';
 import SourceHealthBanner from '@/components/source-health-banner';
+import Image from 'next/image';
 import Link from 'next/link';
 import { getClosestCity } from '@/lib/utils/geo';
 import { cleanBarangayName } from '@/lib/utils/barangay-name';
@@ -411,8 +412,16 @@ export default function Dashboard({
         <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 xl:flex-row xl:items-start">
           {/* LEFT SIDE: Branding and Metadata */}
           <div className="flex flex-col">
-            <h1 className="text-4xl font-extrabold tracking-tight text-blue-700 md:text-5xl lg:text-6xl">
-              TubigWatch
+            <h1 className="m-0">
+              <Image
+                src="/tubigwatch.png"
+                alt="TubigWatch"
+                width={2048}
+                height={512}
+                priority
+                sizes="(min-width: 640px) 224px, 192px"
+                className="h-12 w-auto object-contain sm:h-14"
+              />
             </h1>
             <p className="mt-2 text-xl text-zinc-600">Metro Manila water service advisories</p>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-500">
