@@ -233,9 +233,9 @@ public/tubigwatch.png
 
 Service worker `public/sw.js` caches the shell and the last successful dashboard response. The offline view shows cached data with a prominent last-updated time and an offline banner. No fake spinners.
 
-Brand logo (Pass 4.1): `public/tubigwatch.png` is a 2048×512 (4:1) wordmark. `src/components/dashboard.tsx` renders it as the only child of the single `<h1>` through `next/image` (`width={2048}`, `height={512}`, `alt="TubigWatch"`, `priority`, `sizes="(min-width: 640px) 224px, 192px"`, `className="h-12 w-auto object-contain sm:h-14"`). There is no `sr-only` copy, so screen readers announce `TubigWatch` once from the `alt` text and every `heading[name="TubigWatch"]` assertion still holds. The intrinsic dimensions keep CLS at 0 and the 4:1 box fits 320px with no horizontal overflow.
+Brand logo (Pass 4.1, trimmed and scaled up in Pass 4.1.1): `public/tubigwatch.png` is a transparent 1777×372 PNG (ratio ≈4.78:1). Pass 4.1.1 cropped the old 2048×512 asset to its ink bounding box (1761×356 at x=139, y=79) plus an 8px margin on each side. `src/components/dashboard.tsx` renders it as the only child of the single `<h1>` through `next/image` (`width={1777}`, `height={372}`, `alt="TubigWatch"`, `priority`, `sizes="(min-width: 640px) 340px, 250px"`, `className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"`). Rendered size is 229.3×48.0 at the Mobile Safari viewport and 336.0×70.0 on Desktop Chrome. At 320px the card inner width is 206px, so the logo steps down to 191×40 (`h-10`) and never clamps or overflows. The PNG has transparency and sits on a `bg-white` card, so no `mix-blend-multiply` is used. There is no `sr-only` copy, so screen readers announce `TubigWatch` once from the `alt` text and every `heading[name="TubigWatch"]` assertion still holds. The intrinsic dimensions keep CLS at 0.
 
-### C.1 Shipped resident UX (audited in Pass 3.5, refreshed in Pass 4.1)
+### C.1 Shipped resident UX (audited in Pass 3.5, refreshed in Pass 4.1 and 4.1.1)
 
 Every row below was read in the source, not assumed. Where the code differs from the feature name the passport uses, the difference is stated.
 

@@ -416,11 +416,11 @@ export default function Dashboard({
               <Image
                 src="/tubigwatch.png"
                 alt="TubigWatch"
-                width={2048}
-                height={512}
+                width={1777}
+                height={372}
                 priority
-                sizes="(min-width: 640px) 224px, 192px"
-                className="h-12 w-auto object-contain sm:h-14"
+                sizes="(min-width: 640px) 340px, 250px"
+                className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"
               />
             </h1>
             <p className="mt-2 text-xl text-zinc-600">Metro Manila water service advisories</p>

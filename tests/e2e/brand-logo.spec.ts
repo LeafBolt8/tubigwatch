@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+// Post-trim IHDR dimensions of public/tubigwatch.png (ink bounding box plus 8px margin).
+const LOGO_WIDTH = 1777;
+const LOGO_HEIGHT = 372;
+const LOGO_RATIO = LOGO_WIDTH / LOGO_HEIGHT;
+
 // The top-left brand is the wordmark PNG, not raw text. The <h1> must still carry the accessible
 // name "TubigWatch", so every heading assertion in smoke.spec.ts and source-health.spec.ts holds.
 test('header renders the TubigWatch logo with one TubigWatch h1', async ({ page }) => {
@@ -13,24 +18,46 @@ test('header renders the TubigWatch logo with one TubigWatch h1', async ({ page 
   await expect(logo).toHaveCount(1);
   await expect(logo).toHaveAttribute('src', /tubigwatch\.png/);
   await expect(logo).toHaveAttribute('alt', 'TubigWatch');
-  await expect(logo).toHaveAttribute('width', '2048');
-  await expect(logo).toHaveAttribute('height', '512');
+  await expect(logo).toHaveAttribute('width', String(LOGO_WIDTH));
+  await expect(logo).toHaveAttribute('height', String(LOGO_HEIGHT));
 
   // The image must actually load, not just exist in the DOM. naturalWidth is density-adjusted for
-  // the srcset candidate, so compare the 4:1 ratio with a small tolerance for integer rounding.
+  // the srcset candidate, so compare the trimmed ratio with a small tolerance for integer rounding.
   await expect
-    .poll(() =>
-      logo.evaluate((img) => {
+    .poll(async () => {
+      const dims = await logo.evaluate((img) => {
         const el = img as HTMLImageElement;
-        return (
-          el.complete &&
-          el.naturalWidth > 0 &&
-          el.naturalHeight > 0 &&
-          Math.abs(el.naturalWidth / el.naturalHeight - 4) < 0.1
-        );
-      }),
-    )
+        return el.complete ? { w: el.naturalWidth, h: el.naturalHeight } : null;
+      });
+      if (!dims || dims.w === 0 || dims.h === 0) return false;
+      return Math.abs(dims.w / dims.h - LOGO_RATIO) < 0.1;
+    })
     .toBe(true);
+});
+
+test('header logo renders at the larger size in each project viewport', async ({ page }, testInfo) => {
+  await page.goto('/?source=fixtures');
+
+  const logo = page.getByRole('heading', { level: 1, name: 'TubigWatch' }).locator('img');
+  await expect(logo).toBeVisible();
+
+  const box = await logo.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) throw new Error('no logo box');
+
+  testInfo.annotations.push({
+    type: 'logo-box',
+    description: `${testInfo.project.name}: ${box.width.toFixed(1)}x${box.height.toFixed(1)}`,
+  });
+
+  const minWidth = testInfo.project.name === 'Mobile Safari' ? 200 : 260;
+  expect(box.width).toBeGreaterThanOrEqual(minWidth);
+  expect(Math.abs(box.width / box.height - LOGO_RATIO)).toBeLessThan(0.05);
+
+  const fits = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(fits).toBe(true);
 });
 
 test('header logo fits a 320px screen without horizontal overflow', async ({ page }) => {
@@ -44,10 +71,12 @@ test('header logo fits a 320px screen without horizontal overflow', async ({ pag
   expect(box).not.toBeNull();
   if (!box) throw new Error('no logo box');
 
+  // At 320px the card inner width is 206px, so the logo must step down to fit without clamping.
+  expect(box.width).toBeGreaterThanOrEqual(180);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  // Intrinsic ratio is 4:1 (2048x512); the rendered box must keep it, so there is no distortion.
-  expect(Math.abs(box.width / box.height - 4)).toBeLessThan(0.05);
+  // The trimmed intrinsic ratio must be kept, so the logo is not distorted.
+  expect(Math.abs(box.width / box.height - LOGO_RATIO)).toBeLessThan(0.05);
 
   const fits = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
