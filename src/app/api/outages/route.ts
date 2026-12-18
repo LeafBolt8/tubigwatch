@@ -1,9 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
+
 import { getCachedMayniladOutages, getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 
 export const maxDuration = 300;
+
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '',
+  token: process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '',
+});
+
+// Generous for cached reads, but stops a caller from looping the public route (and its slow cold
+// Maynilad/Gemini cache paths) without limit.
+const limiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(60, '1 m'),
+  prefix: 'tubigwatch:outages',
+});
+
+function clientIp(request: NextRequest): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  const first = forwarded?.split(',')[0]?.trim();
+  return first || request.headers.get('x-real-ip') || 'unknown';
+}
+
+async function rateLimitError(request: NextRequest): Promise<NextResponse | null> {
+  try {
+    const limited = await limiter.limit(clientIp(request));
+    if (limited.success) return null;
+
+    const retryAfter = Number.isFinite(limited.reset)
+      ? Math.max(1, Math.ceil((limited.reset - Date.now()) / 1000))
+      : 60;
+
+    return NextResponse.json(
+      { error: 'Too many requests. Please try again later.' },
+      { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(retryAfter) } },
+    );
+  } catch (error) {
+    console.warn('Outages rate limiter unavailable, failing open:', error);
+    return null;
+  }
+}
 
 /***
  * Contract the UI will consume (do not change without the UI tasks):
@@ -34,6 +75,9 @@ export const maxDuration = 300;
  *   without pretending the page is live.
  */
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitError(request);
+  if (rateLimited) return rateLimited;
+
   const { searchParams } = new URL(request.url);
 
   // -- fixtures mode (for Playwright tests + local dev, not for production reads) --

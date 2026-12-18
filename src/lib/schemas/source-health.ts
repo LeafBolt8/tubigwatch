@@ -45,6 +45,27 @@ export type ConcessionaireHealthState = z.infer<typeof ConcessionaireHealthState
 export type ConcessionaireHealth = z.infer<typeof ConcessionaireHealthSchema>;
 export type SourceHealthMap = z.infer<typeof SourceHealthMapSchema>;
 
+/**
+ * A source can report `status: 'ok'` while its own last success is older than 36 hours (for example
+ * the scheduled job only refreshes one source and the other snapshot stays fresh). Evaluate
+ * staleness per source against the server's reference time so the banner can name the stale feed
+ * without depending on the browser clock (which would cause hydration mismatches).
+ */
+export function staleSourceKeys(
+  sourceStatus: SourceHealthMap,
+  referenceNowMs: number,
+): Array<keyof SourceHealthMap> {
+  const stale: Array<keyof SourceHealthMap> = [];
+  for (const key of ['maynilad', 'manila_water'] as const) {
+    const health = sourceStatus[key];
+    if (health.status !== 'ok') continue;
+    if (health.lastSuccessAt === null || referenceNowMs - health.lastSuccessAt > MAX_CARRY_FORWARD_MS) {
+      stale.push(key);
+    }
+  }
+  return stale;
+}
+
 const WHITESPACE_RE = /\s+/g;
 
 /** Replaces C0 control characters and DEL with a space; a regex is not used here on purpose. */

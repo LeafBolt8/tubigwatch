@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-const { limit } = vi.hoisted(() => ({
+const { limit, get, set } = vi.hoisted(() => ({
   limit: vi.fn(async () => ({
     success: true,
     limit: 5,
@@ -8,6 +8,8 @@ const { limit } = vi.hoisted(() => ({
     reset: Date.now() + 60_000,
     pending: Promise.resolve(),
   })),
+  get: vi.fn(async (): Promise<unknown> => null),
+  set: vi.fn(async () => 'OK'),
 }));
 
 vi.mock('@upstash/ratelimit', () => ({
@@ -19,8 +21,8 @@ vi.mock('@upstash/ratelimit', () => ({
 
 vi.mock('@upstash/redis', () => ({
   Redis: class {
-    get = vi.fn(async () => null);
-    set = vi.fn(async () => 'OK');
+    get = get;
+    set = set;
   },
 }));
 
@@ -50,6 +52,10 @@ function request(method: 'GET' | 'POST', token?: string) {
 beforeEach(() => {
   vi.stubEnv('ADMIN_PASSWORD', 'correct horse');
   limit.mockClear();
+  get.mockReset();
+  get.mockResolvedValue(null);
+  set.mockReset();
+  set.mockResolvedValue('OK');
 });
 
 afterEach(() => {
@@ -131,5 +137,28 @@ describe('admin route auth', () => {
 
     const accepted = await GET(request('GET', encodeURIComponent('correct horse')));
     expect(accepted.status).toBe(200);
+  });
+
+  test('returns a generic save error without leaking Redis internals', async () => {
+    set.mockRejectedValueOnce(new Error('INTERNAL_REDIS_DETAIL_TOKEN_123 host=10.0.0.5'));
+
+    const res = await POST(request('POST', encodeURIComponent('correct horse')));
+    const text = await res.text();
+
+    expect(res.status).toBe(500);
+    expect(text).toContain('Could not save advisories.');
+    expect(text).not.toContain('INTERNAL_REDIS_DETAIL_TOKEN_123');
+    expect(text).not.toContain('10.0.0.5');
+  });
+
+  test('returns a generic load error without leaking Redis internals', async () => {
+    get.mockRejectedValueOnce(new Error('INTERNAL_REDIS_READ_TOKEN_456'));
+
+    const res = await GET(request('GET', encodeURIComponent('correct horse')));
+    const text = await res.text();
+
+    expect(res.status).toBe(500);
+    expect(text).toContain('Could not load advisories.');
+    expect(text).not.toContain('INTERNAL_REDIS_READ_TOKEN_456');
   });
 });

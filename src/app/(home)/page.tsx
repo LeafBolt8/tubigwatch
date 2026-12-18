@@ -11,6 +11,8 @@ import Dashboard from '@/components/dashboard';
 
 export const maxDuration = 300;
 const DEV = process.env.NODE_ENV !== 'production';
+// Fixed clock for fixtures mode, so tests and demo pages never read the wall clock during render.
+const FIXTURES_REFERENCE_NOW_MS = Date.UTC(2026, 11, 10, 0, 0, 0);
 
 type Mode = 'live' | 'fixtures';
 
@@ -23,6 +25,8 @@ type PageData = {
   sourceStatus?: SourceHealthMap;
   /** Stored snapshot time in ms, or null when this response carries fixtures instead. */
   snapshotAt: number | null;
+  /** Server reference time in ms for per-source staleness evaluation. */
+  referenceNowMs: number;
 };
 
 
@@ -97,6 +101,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       sourceErrors: ['fixtures mode — not live data'],
       truncated: false,
       snapshotAt: null,
+      referenceNowMs: FIXTURES_REFERENCE_NOW_MS,
       ...(fixtureHealth ? { sourceStatus: fixtureHealth } : {}),
     };
   } else if (DEV && process.env.GEMINI_API_KEY === undefined) {
@@ -107,6 +112,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       sourceErrors: ['fixtures mode — not live data (dev fallback, no GEMINI_API_KEY)'],
       truncated: false,
       snapshotAt: null,
+      referenceNowMs: FIXTURES_REFERENCE_NOW_MS,
     };
   } else {
     const gemini = await getCachedGeminiOutages();
@@ -122,10 +128,11 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
       truncated: false,
       sourceStatus: gemini.sourceStatus,
       snapshotAt: gemini.fetchedAt,
+      referenceNowMs: gemini.referenceNowMs,
     };
   }
 
-  const { outages, freshness, sourceErrors, sourceStatus, snapshotAt } = pageData;
+  const { outages, freshness, sourceErrors, sourceStatus, snapshotAt, referenceNowMs } = pageData;
 
   const mayniladError = sourceErrors.find(
     (e) =>
@@ -158,6 +165,7 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
           sourceErrors={sourceErrors}
           sourceLabel={sourceLabel}
           sourceStatus={sourceStatus}
+          referenceNowMs={referenceNowMs}
           snapshotAt={snapshotAt}
           fixtures={isFixtures}
         />

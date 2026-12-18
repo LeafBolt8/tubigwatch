@@ -73,6 +73,8 @@ const THROTTLE_MS = 1000;
 const FETCH_TIMEOUT_MS = 60_000;
 /** Default deadline for the whole scrape, not one request; callers may override it. */
 const OVERALL_TIMEOUT_MS = 180_000;
+/** Hard cap on one upstream response body, before JSON.parse or HTML parsing sees it. */
+export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 /** Hard cap on pages per endpoint (page 1 included). */
 const MAX_PAGES = 10;
@@ -175,12 +177,58 @@ type RunTransport = {
   close: () => Promise<void>;
 };
 
+async function readTextWithLimit(
+  res: Response,
+  limit: number,
+  mode: 'reject' | 'truncate',
+): Promise<string> {
+  const body = res.body;
+  if (!body) return '';
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remaining = limit - total;
+      if (value.byteLength > remaining) {
+        if (mode === 'reject') {
+          await reader.cancel().catch(() => undefined);
+          throw new Error(`response body exceeds ${Math.floor(limit / (1024 * 1024))} MB limit`);
+        }
+        text += decoder.decode(value.subarray(0, Math.max(0, remaining)), { stream: true });
+        total = limit;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      text += decoder.decode(value, { stream: true });
+      total += value.byteLength;
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The lock is already released after cancel.
+    }
+  }
+}
+
 async function readBodyPrefix(res: Response, limit: number): Promise<string> {
   try {
-    const body = await res.text();
-    return body.length > limit ? body.slice(0, limit) : body;
+    return await readTextWithLimit(res, limit, 'truncate');
   } catch {
     return '';
+  }
+}
+
+function assertResponseSize(body: string, url: string): void {
+  if (Buffer.byteLength(body, 'utf8') > MAX_RESPONSE_BYTES) {
+    throw new Error(`response body from ${url} exceeds 2 MB limit`);
   }
 }
 
@@ -215,7 +263,7 @@ async function fetchJsonText(url: string, signal?: AbortSignal): Promise<string>
   }
 
   try {
-    return await res.text();
+    return await readTextWithLimit(res, MAX_RESPONSE_BYTES, 'reject');
   } catch (err) {
     throw new Error(`failed to read body from ${url}: ${err}`);
   }
@@ -429,6 +477,7 @@ async function fetchMayniladEndpointPages(
   fetchText: MayniladFetchText,
 ): Promise<EndpointOutcome> {
   const body = await fetchText(url, signal);
+  assertResponseSize(body, url);
   progress.pagesFetched++;
 
   // The response is a JSON object whose value is a string containing the HTML fragment.
@@ -506,6 +555,7 @@ async function fetchMayniladEndpointPages(
       }
       throw err;
     }
+    assertResponseSize(pageBody, `${url}?id=${cursor}`);
     progress.pagesFetched++; // the request was made, whether or not it carried anything new
 
     // data-page and data-next live inside the body: identical bytes mean the cursor did not move,

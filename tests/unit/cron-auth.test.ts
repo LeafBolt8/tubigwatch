@@ -46,6 +46,15 @@ describe('cron warm route auth', () => {
     expect((await GET(request('Bearer undefined'))).status).toBe(401);
   });
 
+  test('rejects Bearer undefined when CRON_SECRET is deleted from the environment', async () => {
+    delete process.env.CRON_SECRET;
+
+    const res = await GET(request('Bearer undefined'));
+
+    expect(res.status).toBe(401);
+    expect(getCachedGeminiOutages).not.toHaveBeenCalled();
+  });
+
   test('warms the cache and reports success for the right secret', async () => {
     const res = await GET(request('Bearer cron-secret'));
     const body = await res.json();

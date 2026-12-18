@@ -24,6 +24,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 4 | `127.0.0.1:3005` | UX convenience polish: real snapshot freshness in the dashboard header, forgiving search, pinned areas summary strip, six Rizal coordinates | COMPLETE |
 | 4.1 | none | Replace the raw top-left header text with the `public/tubigwatch.png` logo inside the single `TubigWatch` `<h1>` | COMPLETE |
 | 4.1.1 | none | Trim the transparent padding on `public/tubigwatch.png` (1777×372) and scale up the header logo | COMPLETE |
+| 6 | `127.0.0.1:3005` | Security audit remediation, per-source 36h staleness, honest error states and Maynilad push parity | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -31,6 +32,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-18 | 6 | COMPLETE | Closed all 9 Cloudflare audit findings and the 3 Pass 5 P0s. Pinned `tsx` as a devDependency and ran non-breaking `npm audit fix` (5 → 3 vulnerabilities; only `next` via `postcss` and breaking `zod` remain). `cron/warm` now fails closed and compares with `timingSafeEqual`. Added `src/lib/push/endpoint-allowlist.ts` (HTTPS only, official push hosts, no credentials/non-default ports), shared `src/lib/push/notify.ts` (send-time allowlist, 404/410 prune, error isolation) wired into both scrapers, 16 KB body cap and IP rate limit on `/api/push/subscribe`, generic admin errors with `/admin` `noindex`, IP rate limit on `/api/outages`, `Map`-based `normalizeOutages`, 2 MB response cap and 512 KB HTML cap, per-source 36h staleness via server `referenceNowMs`, explicit unavailable dashboard state, and hardened workflows with pinned action SHAs. RED 28 failed / 54 passed across 14 files → GREEN 106/106 targeted; full gates green (338 Vitest in 38 files + 35 node tests; e2e 78 passed, 2 skipped, 0 failed). Live `127.0.0.1:3005` checks passed; all ports `http=000`. |
 | 2026-12-15 | 4.1.1 | COMPLETE | `public/tubigwatch.png` was a 2048×512 PNG with transparent padding (ink box 1761×356 at x=139, y=79, more than 5% on every side), so the wordmark drew small inside its box. A temporary PowerShell `System.Drawing` probe measured the ink box and cropped the asset to 1777×372 (ink plus 8px margin), lossless RGBA. `src/components/dashboard.tsx` now sets `width={1777}`/`height={372}`, `sizes="(min-width: 640px) 340px, 250px"` and `className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"`. Rendered size measured by Playwright: Desktop Chrome 336.0×70.0, Mobile Safari 229.3×48.0, 320px viewport 191×40 (the card inner width there is 206px, so `h-10` keeps the ratio without clamping). The PNG has transparency on a `bg-white` card, so no `mix-blend-multiply`. `tests/e2e/brand-logo.spec.ts` now has 3 tests × 2 projects (attributes and trimmed ratio, per-viewport minimum width, 320px fit). RED 6 failed → GREEN 6 passed. Five gates green, ports 3000–3005 all `http=000`, no dev port, no Redis write, local commit only (no push). |
 | 2026-12-15 | 4.1 | COMPLETE | The dashboard header's raw `TubigWatch` text is now `public/tubigwatch.png` (2048×512, 4:1) rendered by `next/image` inside the single `<h1>` with `alt="TubigWatch"`, `priority`, intrinsic `width={2048}`/`height={512}` and `h-12 w-auto object-contain sm:h-14`. No `sr-only` duplicate, so the heading keeps the accessible name `TubigWatch`. New `tests/e2e/brand-logo.spec.ts` (2 tests × 2 projects) proves the logo loads (`complete`, natural width ratio 4:1), the `<h1>` count is 1, and nothing overflows at 320px. RED 2 failed → GREEN 4 passed. Five gates green, ports 3000–3005 all `http=000`, no dev port, no Redis write, local commit only (no push). |
 | 2026-12-13 | 4 | COMPLETE | Four resident conveniences. The dashboard header prints the stored snapshot time in Asia/Manila plus a relative cue, and never the browser clock (`formatSnapshotStamp` in `src/lib/utils/snapshot-freshness.ts`, fed by `snapshotAt` from `(home)/page.tsx`; a missing stamp reads `Snapshot time unavailable` or `Demo snapshot`). Search is now diacritic- and alias-forgiving (`matchesDashboardSearch` in `src/lib/utils/search-match.ts`), so `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan` find their rows. A `role="status"` strip above the controls summarises the pins and toggles the `Pinned` filter (`pinnedSummaryText` in `src/lib/utils/pinned-summary.ts`). `CITY_COORDS` gains Baras, Binangonan, Cardona, Jalajala, Morong and Teresa (39 → 45 keys total), and the two e2e 404 probes now use `atlantis-city`. RED `Test Files 4 failed (4), Tests 2 failed / 7 passed`, GREEN `24 passed (24)`. Five gates green, live `http=200` on port 3005 with CSP, `nosniff` and COOP headers, ports 3000–3005 all `http=000`, local commit only (no push). |
@@ -763,6 +765,20 @@ e2e=0         78 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
 ```
 
 `.next/cache/images` was cleared before the verified run because the optimizer cache is keyed by image URL and still held the old 2048×512 variant. No dev server port was kept open.
+
+## 7.13 Pass 6 verification evidence (verbatim)
+
+```
+npm audit --omit=dev: 5 vulnerabilities (2 moderate, 3 high) -> 3 vulnerabilities (1 moderate, 2 high)
+typecheck=0
+lint=0   antislop: no violations in 92 file(s)
+test=0   Test Files 38 passed (38), Tests 338 passed (338); scripts node tests 35 passed
+build=0
+e2e=0    78 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+live 3005: GET /?source=fixtures -> 200; GET /admin -> 200 with <meta name="robots" content="noindex, nofollow">; POST /api/push/subscribe (evil host) -> 400; GET /api/cron/warm (Bearer undefined) -> 401; GET /api/outages?source=fixtures -> 200
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
 
 ## 8. Backlog
 

@@ -79,6 +79,8 @@ type DashboardProps = {
   sourceErrors: Array<string>;
   sourceLabel?: string;
   sourceStatus?: SourceHealthMap;
+  /** Server render time in ms, used for deterministic per-source staleness evaluation. */
+  referenceNowMs?: number;
   /** Stored snapshot time in ms. Null when nothing was stored (fixtures, or an empty cache). */
   snapshotAt?: number | null;
   fixtures?: boolean;
@@ -89,6 +91,7 @@ export default function Dashboard({
   sourceErrors,
   sourceLabel,
   sourceStatus,
+  referenceNowMs,
   snapshotAt,
   fixtures = false,
 }: DashboardProps) {
@@ -330,6 +333,8 @@ export default function Dashboard({
   const pinnedOutageCount = activeAndUpcoming.filter((outage) => outageHasFavorite(outage)).length;
   const pinnedText = pinnedSummaryText(favorites.length, pinnedOutageCount);
   const snapshotStamp = formatSnapshotStamp(snapshotAt ?? null, now.getTime(), { fixtures });
+  // An error with an empty outage list is an outage of the data pipeline, not a calm day.
+  const dataUnavailable = sourceErrors.length > 0 && outages.length === 0;
 
   const groupedByCity = new Map<string, Outage[]>();
   for (const outage of filteredOutages) {
@@ -385,7 +390,7 @@ export default function Dashboard({
         </div>
       )}
 
-      <SourceHealthBanner sourceStatus={sourceStatus} />
+      <SourceHealthBanner sourceStatus={sourceStatus} referenceNowMs={referenceNowMs} />
 
       {pinnedText !== null && (
         <div className="mb-8 flex flex-col gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -608,7 +613,17 @@ export default function Dashboard({
         </div>
       </div>
 
-      {filteredOutages.length === 0 && activeAndUpcoming.length === 0 ? (
+      {dataUnavailable ? (
+        <div
+          role="status"
+          className="text-center py-16 px-8 bg-white rounded-2xl border border-slate-300 mt-6 shadow-sm"
+        >
+          <p className="text-zinc-900 text-2xl font-bold">Outage data is currently unavailable</p>
+          <p className="text-zinc-600 mt-2 text-lg leading-relaxed">
+            Live and stored advisories could not be loaded. Snapshot time unavailable.
+          </p>
+        </div>
+      ) : filteredOutages.length === 0 && activeAndUpcoming.length === 0 ? (
         <div className="text-center py-16 px-8 bg-white rounded-2xl border border-slate-200 mt-6 shadow-sm">
           <p className="text-zinc-900 text-2xl font-bold">All clear!</p>
           <p className="text-zinc-600 mt-2 text-lg leading-relaxed">There are currently no active or scheduled water outages.</p>

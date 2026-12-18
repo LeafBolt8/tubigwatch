@@ -99,8 +99,9 @@ export function normalizeOutages(outages: Outage[]): Outage[] {
   const result: Outage[] = [];
 
   for (const outage of outages) {
-    // Group barangays by their corrected city.
-    const barangaysByCity: Record<string, typeof outage.affectedAreas[0]['barangays']> = {};
+    // Group barangays by their corrected city. A Map (not a plain object) so an upstream city
+    // label like "constructor" or "__proto__" can never collide with Object.prototype.
+    const barangaysByCity = new Map<string, typeof outage.affectedAreas[0]['barangays']>();
 
     for (const area of outage.affectedAreas) {
       for (const b of area.barangays) {
@@ -112,19 +113,21 @@ export function normalizeOutages(outages: Outage[]): Outage[] {
 
           const correctCity = resolveBarangayCity(cleanName, b.city);
 
-          if (!barangaysByCity[correctCity]) {
-            barangaysByCity[correctCity] = [];
+          let barangays = barangaysByCity.get(correctCity);
+          if (!barangays) {
+            barangays = [];
+            barangaysByCity.set(correctCity, barangays);
           }
 
           // Dedupe on the cleaned key, not the raw spelling: "Sta. Ana" and "Sta Ana" (or
           // "Pinagbuhatan" and "PInagbuhatan") are the same barangay, and the first spelling
           // seen becomes the display name.
-          const alreadyHave = barangaysByCity[correctCity].some(
+          const alreadyHave = barangays.some(
             (existing) => cleanBarangayName(existing.name) === cleanName,
           );
 
           if (!alreadyHave) {
-            barangaysByCity[correctCity].push({
+            barangays.push({
               name: rawName.trim(),
               city: correctCity,
               province: b.province,
@@ -137,7 +140,7 @@ export function normalizeOutages(outages: Outage[]): Outage[] {
 
     // Explode into multiple outage objects, one per city. The city suffix is added only once, so
     // normalizing an already-normalized set is idempotent (`x-quezon-city`, not `x-quezon-city-quezon-city`).
-    for (const [city, barangays] of Object.entries(barangaysByCity)) {
+    for (const [city, barangays] of barangaysByCity) {
       const citySlug = city.replace(/\s+/g, '-').toLowerCase();
       const id = outage.id.endsWith(`-${citySlug}`) ? outage.id : `${outage.id}-${citySlug}`;
 

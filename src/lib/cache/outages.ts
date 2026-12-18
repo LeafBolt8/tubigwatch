@@ -59,17 +59,21 @@ export const getCachedMayniladOutages = unstable_cache(
 export type GeminiCachedOutagesResult = {
   outages: Outage[];
   errors: string[];
-  fetchedAt: number;
+  /** Stored snapshot time in ms, or null when no usable snapshot was read. Never the wall clock. */
+  fetchedAt: number | null;
   /**
    * Per-concessionaire health from the scraper. Absent on legacy snapshots written before the
    * scraper stored it, and dropped (not fatal) when the stored shape does not parse.
    */
   sourceStatus?: SourceHealthMap;
+  /** Server time (ms) captured with this cached read, for deterministic staleness checks. */
+  referenceNowMs: number;
 };
 
 const getCachedGeminiSnapshot = unstable_cache(
   async (): Promise<GeminiCachedOutagesResult> => {
     try {
+      const nowMs = Date.now();
       const data = await redis.get<{
         outages: Outage[];
         timestamp: number;
@@ -88,12 +92,13 @@ const getCachedGeminiSnapshot = unstable_cache(
         return {
           outages: manualOutages,
           errors: ['No data available yet. The scraper is warming up.'],
-          fetchedAt: Date.now(),
+          fetchedAt: null,
           sourceStatus,
+          referenceNowMs: nowMs,
         };
       }
 
-      const ageHours = (Date.now() - data.timestamp) / (1000 * 60 * 60);
+      const ageHours = (nowMs - data.timestamp) / (1000 * 60 * 60);
       const errors: string[] = [];
 
       if (ageHours > 36) {
@@ -108,8 +113,9 @@ const getCachedGeminiSnapshot = unstable_cache(
         return {
           outages: manualOutages,
           errors: ['Stored outage data could not be read.'],
-          fetchedAt: Date.now(),
+          fetchedAt: null,
           sourceStatus,
+          referenceNowMs: nowMs,
         };
       }
 
@@ -118,10 +124,21 @@ const getCachedGeminiSnapshot = unstable_cache(
           ? dedupById<Outage>([...snapshot.data, ...manualOutages])
           : snapshot.data;
 
-      return { outages: normalizeOutages(merged), errors, fetchedAt: data.timestamp, sourceStatus };
+      return {
+        outages: normalizeOutages(merged),
+        errors,
+        fetchedAt: data.timestamp,
+        sourceStatus,
+        referenceNowMs: nowMs,
+      };
     } catch (error) {
       console.error('Failed to read from Redis:', error);
-      return { outages: [], errors: ['Database connection failed.'], fetchedAt: Date.now() };
+      return {
+        outages: [],
+        errors: ['Database connection failed.'],
+        fetchedAt: null,
+        referenceNowMs: Date.now(),
+      };
     }
   },
   ['gemini-outages-redis-v3'],

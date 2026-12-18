@@ -99,7 +99,7 @@ const loadCityDataset = cache(async (fixturesFallback: boolean) => {
     const data = await getCachedGeminiOutages();
     outages = data.outages;
     sourceErrors = data.errors;
-    fetchedAt = data.fetchedAt;
+    fetchedAt = data.fetchedAt ?? 0;
   }
 
   const historySource = fixturesFallback ? outages : await readHistoricalOutages(outages);

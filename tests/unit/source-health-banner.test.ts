@@ -19,8 +19,8 @@ function health(overrides: Partial<ConcessionaireHealth> = {}): ConcessionaireHe
 }
 
 // The Vitest include glob covers `*.test.ts`, so this file uses createElement rather than JSX.
-function render(sourceStatus?: SourceHealthMap): string {
-  return renderToStaticMarkup(createElement(SourceHealthBanner, { sourceStatus }));
+function render(sourceStatus?: SourceHealthMap, referenceNowMs?: number): string {
+  return renderToStaticMarkup(createElement(SourceHealthBanner, { sourceStatus, referenceNowMs }));
 }
 
 describe('SourceHealthBanner', () => {
@@ -82,5 +82,36 @@ describe('SourceHealthBanner', () => {
 
     expect(html).toContain('The Maynilad list may be incomplete');
     expect(html).toContain('the fetch stopped before the last page');
+  });
+
+  it('flags a Maynilad source marked ok whose last success is older than 36 hours', () => {
+    const staleAt = NOW - 37 * 60 * 60 * 1000;
+    const html = render(
+      {
+        maynilad: health({ lastSuccessAt: staleAt }),
+        manila_water: health(),
+      },
+      NOW,
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Maynilad');
+    expect(html).toContain('36 hours');
+    expect(html).not.toContain('Manila Water live updates');
+  });
+
+  it('flags a stale Manila Water source in reverse', () => {
+    const html = render(
+      {
+        maynilad: health(),
+        manila_water: health({ lastSuccessAt: NOW - 40 * 60 * 60 * 1000 }),
+      },
+      NOW,
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Manila Water');
+    expect(html).toContain('36 hours');
+    expect(html).not.toContain('Maynilad has not updated');
   });
 });

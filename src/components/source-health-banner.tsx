@@ -1,4 +1,4 @@
-import type { SourceHealthMap } from '@/lib/schemas/source-health';
+import { staleSourceKeys, type SourceHealthMap } from '@/lib/schemas/source-health';
 
 /**
  * States that a concessionaire feed is not fully healthy.
@@ -32,14 +32,24 @@ export function formatManilaTime(ms: number): string {
 
 type Note = { text: string; error?: string };
 
-function notesFor(sourceStatus: SourceHealthMap): Note[] {
+function notesFor(sourceStatus: SourceHealthMap, referenceNowMs?: number): Note[] {
   const notes: Note[] = [];
+  const staleKeys = referenceNowMs === undefined ? [] : staleSourceKeys(sourceStatus, referenceNowMs);
 
   for (const key of ['maynilad', 'manila_water'] as const) {
     const health = sourceStatus[key];
     const label = LABELS[key];
 
-    if (health.status === 'ok') continue;
+    if (health.status === 'ok') {
+      if (!staleKeys.includes(key)) continue;
+      const since =
+        health.lastSuccessAt !== null
+          ? ` Last confirmed advisories are from ${formatManilaTime(health.lastSuccessAt)} (Manila time).`
+          : '';
+      const text = `${label} has not updated for more than 36 hours.${since}`;
+      notes.push(health.error ? { text, error: health.error } : { text });
+      continue;
+    }
 
     let text: string;
     if (health.status === 'unavailable') {
@@ -60,10 +70,16 @@ function notesFor(sourceStatus: SourceHealthMap): Note[] {
   return notes;
 }
 
-export default function SourceHealthBanner({ sourceStatus }: { sourceStatus?: SourceHealthMap }) {
+export default function SourceHealthBanner({
+  sourceStatus,
+  referenceNowMs,
+}: {
+  sourceStatus?: SourceHealthMap;
+  referenceNowMs?: number;
+}) {
   if (!sourceStatus) return null;
 
-  const notes = notesFor(sourceStatus);
+  const notes = notesFor(sourceStatus, referenceNowMs);
   if (notes.length === 0) return null;
 
   return (

@@ -60,9 +60,11 @@ Resolved defect (Pass 0, kept as history):
 Security:
 
 - Keep every header in `next.config.ts`: CSP, HSTS, CORP, COOP, `X-Frame-Options: DENY`, `nosniff`, referrer policy, permissions policy.
-- Timing-safe admin password comparison; rate limiting on API routes; Zod validation of every query parameter; length caps on search input.
-- No secrets in code, logs, or documents. `.env*` stays gitignored.
+- Timing-safe admin and cron comparison; cron fails closed when `CRON_SECRET` is missing; rate limiting on API routes; Zod validation of every query parameter; length caps on search input, push request bodies (16 KB), upstream bodies (2 MB) and parsed HTML (512 KB).
+- Push subscription endpoints must be HTTPS URLs on official Web Push hosts (no credentials, no non-default ports) and are checked at subscribe time and send time.
+- No secrets in code, logs, or documents. `.env*` stays gitignored. Admin errors return generic messages while server logs keep redacted detail; `/admin` is `noindex`.
 - ReDoS-safe regexes in every parser and in the anti-slop guardrail.
+- GitHub Actions use least-privilege `permissions`, concurrency, timeouts and full commit SHA pins; `tsx` runs from the locked local devDependency.
 
 Performance:
 
@@ -78,6 +80,8 @@ CI:
 - Five gates, all must exit 0: `npm run typecheck`, `npm run lint` (ESLint plus `node scripts/check-antislop.mjs`), `npm run test` (Vitest plus the guardrail's own `node --test` suite), `npm run build`, `npm run e2e`.
 
 ## 6. Acceptance criteria
+
+Status after Pass 6 (2026-12-18): the criteria through Pass 6 are met and their gates are green on local commits. Pass 6 closed 9/9 Cloudflare audit findings and 3/3 Pass 5 P0s: per-source 36-hour staleness with a server reference time, an explicit unavailable dashboard state with `Snapshot time unavailable` (never `All clear!`), and shared Maynilad push parity with allowlist, pruning, error isolation and `--dry-run` skip. Five gates green: typecheck, lint (0 errors/warnings, 0 antislop violations in 92 files), test (338 Vitest in 38 files + 35 node tests), build, e2e (78 passed, 2 skipped, 0 failed).
 
 Status after Pass 3.5 (2026-12-13): the criteria through Pass 3.4 are met and their gates are green on local commits. Live Maynilad data now arrives through the local headed sync, which the operator has run successfully; what remains unproven is the scheduled workflow's first production run and the uniqueness of the labels below.
 

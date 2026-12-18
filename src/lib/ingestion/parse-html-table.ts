@@ -26,6 +26,15 @@ export class ParseError extends Error {
   }
 }
 
+/** Hard cap so a hostile upstream fragment cannot make the regexes walk unbounded input. */
+export const MAX_HTML_BYTES = 512 * 1024;
+
+function assertHtmlSize(input: string): void {
+  if (new TextEncoder().encode(input).byteLength > MAX_HTML_BYTES) {
+    throw new ParseError(`HTML fragment exceeds ${MAX_HTML_BYTES} bytes`, '');
+  }
+}
+
 const ENTITY_RE = /&(?:amp|lt|gt|quot|#39|#039|#8216|#8217|#8220|#8221);/g;
 const ENTITY_MAP: Record<string, string> = {
   '&amp;': '&',
@@ -61,6 +70,7 @@ const TR_RE = /<tr\b[\s>][\s\S]*?<\/tr>/gi;
 const TABLE_OPEN_RE = /<table[^>]*class\s*=\s*["']?\s*advisory-table/si;
 
 export function parseHtmlTable(fragment: string): ParsedTable {
+  assertHtmlSize(fragment);
   const trimmed = fragment.trim();
   if (!trimmed) throw new ParseError('empty fragment', fragment);
 
@@ -96,6 +106,7 @@ export function parseHtmlTable(fragment: string): ParsedTable {
  * checked against them the same way parseHtmlTable() does.
  */
 export function parseHtmlRows(html: string, headers: string[]): string[][] {
+  assertHtmlSize(html);
   if (!html.trim()) throw new ParseError('empty row fragment', html);
   return collectRows(html, headers, html);
 }

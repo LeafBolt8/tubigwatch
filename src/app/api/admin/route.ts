@@ -5,6 +5,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { timingSafeEqual } from 'crypto';
 
 import { OutageSchema } from '@/lib/schemas/outage';
+import { sanitizeSourceError } from '@/lib/schemas/source-health';
 import { Redis } from '@upstash/redis';
 import { Ratelimit } from '@upstash/ratelimit';
 
@@ -107,6 +108,14 @@ function serverError(message: string) {
   return NextResponse.json({ error: message }, { status: 500 });
 }
 
+/** Keeps Redis error detail in server logs, without control characters or long token-like runs. */
+function redactRedisError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return sanitizeSourceError(message)
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, '[REDACTED]');
+}
+
 function badRequest(errorMessage: string, issues?: Array<{ path: (string | number)[]; message: string }>) {
   return NextResponse.json(
     { error: errorMessage, issues },
@@ -161,8 +170,8 @@ export async function POST(request: NextRequest) {
       console.warn('admin: failed to revalidate / after manual override:', message);
     }
   } catch (writeErr) {
-    const message = writeErr instanceof Error ? writeErr.message : String(writeErr);
-    return serverError(`Could not save manual overrides to KV: ${message}`);
+    console.error('Admin save to KV failed:', redactRedisError(writeErr));
+    return serverError('Could not save advisories.');
   }
 
   return ok({ ok: true, servedAt });
@@ -182,8 +191,8 @@ export async function GET(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (readErr) {
-    const message = readErr instanceof Error ? readErr.message : String(readErr);
-    return serverError(`Could not read manual overrides from KV: ${message}`);
+    console.error('Admin read from KV failed:', redactRedisError(readErr));
+    return serverError('Could not load advisories.');
   }
 }
 

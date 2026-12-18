@@ -17,6 +17,8 @@
  *   npm run sync:maynilad -- --max-pages=2 --timeout-ms=120000
  */
 
+import { pathToFileURL } from 'node:url';
+
 import { Redis } from '@upstash/redis';
 
 import { mergeSingleSourceSync } from '../src/lib/ingestion/merge-snapshot';
@@ -24,6 +26,8 @@ import type { PreviousSnapshot, SourceInput } from '../src/lib/ingestion/merge-s
 import { fetchMayniladOutages } from '../src/lib/ingestion/maynilad';
 import type { MayniladBrowserFactory, MayniladBrowserSession, MayniladFetchResult } from '../src/lib/ingestion/maynilad';
 import { createPlaywrightMayniladSession } from '../src/lib/ingestion/maynilad-browser';
+import { notifyNewOutages } from '../src/lib/push/notify';
+import type { Outage } from '../src/lib/schemas/outage';
 
 const SNAPSHOT_KEY = 'last-known-good-outages';
 const DEFAULT_CHALLENGE_TIMEOUT_MS = 90_000;
@@ -105,6 +109,25 @@ function readRedisConfig(): { url: string; token: string } {
   }
 
   return { url, token };
+}
+
+/**
+ * Push parity for the local Maynilad sync: notify only after Redis was written, never in --dry-run,
+ * and never let a push failure turn a successful sync into a failed run.
+ */
+export async function maybeNotifyNewOutages(
+  newOutages: Outage[],
+  dryRun: boolean,
+  notify: (outages: Outage[]) => Promise<unknown> = notifyNewOutages,
+): Promise<boolean> {
+  if (dryRun) return false;
+  try {
+    await notify(newOutages);
+    return true;
+  } catch (error) {
+    console.error('Push notification pass failed; the snapshot was still saved.', error);
+    return false;
+  }
 }
 
 async function main(): Promise<void> {
@@ -208,9 +231,15 @@ async function main(): Promise<void> {
     `Maynilad synced: ${mayniladCount} outages; Manila Water preserved: ${manilaWaterCount} outages; Redis updated.`,
   );
   console.warn(`Maynilad health: ${merged.sourceStatus.maynilad.status}.`);
+
+  await maybeNotifyNewOutages(merged.newOutages, false);
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+// Run only when invoked as a script, so the helper above can be imported by tests.
+const invokedPath = process.argv[1] === undefined ? '' : pathToFileURL(process.argv[1]).href;
+if (import.meta.url === invokedPath) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+}

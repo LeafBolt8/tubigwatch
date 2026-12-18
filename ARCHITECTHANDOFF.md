@@ -72,6 +72,8 @@ Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&
 | 3 | `127.0.0.1:3003` | E2E verification, modern web and SEO polish. |
 | 3.1 | `127.0.0.1:3004` | Search-grounded Gemini fallback for the WAF-blocked Maynilad feed. |
 | 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`), free Cloudflare bypass. |
+| 5.5 | none | Source-only Cloudflare security audit (10 units; 9 confirmed findings, 2 primitives). |
+| 6 | `127.0.0.1:3005` | Security audit remediation, per-source staleness, honest error state, Maynilad push parity, workflow hardening. |
 
 Pass 1 (no new dependency expected):
 
@@ -392,7 +394,16 @@ Read-time callers: `buildCityDirectory` (`/cities`), `rawCityLabelsInOutages` (s
 | `/barangay/[slug]/opengraph-image` | generated image |
 | `/_not-found` | framework page |
 
-Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.tsx`.
+Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.tsx`, `admin/layout.tsx` (Pass 6: `noindex, nofollow`).
+
+### D.9 Pass 6 security and reliability remediation
+
+- **Cron auth:** `src/app/api/cron/warm/route.ts` rejects immediately when `CRON_SECRET` is missing/blank and compares `Authorization` with `timingSafeEqual` after a byte-length check.
+- **Push safety and parity:** `src/lib/push/endpoint-allowlist.ts` allows only HTTPS endpoints on official Web Push hosts with no credentials and no non-default port. `src/lib/push/notify.ts` sends notifications for both scrapers (`scripts/scrape.ts` and `scripts/sync-maynilad.ts`), re-checks the allowlist at send time, prunes `404`/`410`, isolates per-subscription errors, and is skipped on `--dry-run`.
+- **API limits and errors:** `/api/push/subscribe` enforces a 16 KB body cap, IP ratelimit and allowlisted host; `/api/outages` has an IP ratelimit; `/api/admin` returns generic save/load errors while logging redacted detail; `/admin` is `noindex`.
+- **Parsing and normalization:** `normalizeOutages` uses a `Map`; Maynilad caps response bodies at 2 MB and `parseHtmlTable` caps HTML input at 512 KB.
+- **Freshness and honesty:** `getCachedGeminiOutages` returns `fetchedAt: null` and a server `referenceNowMs` when no usable snapshot exists; per-source staleness (`status: 'ok'` with `lastSuccessAt` older than 36 h) is shown by `SourceHealthBanner` against that reference time; `Dashboard` shows an explicit unavailable state instead of `All clear!` when sources errored with no outages.
+- **CI:** workflows pin third-party action SHAs, set `permissions: contents: read`, add concurrency and job timeouts, and use pinned local `tsx` (`npx --no-install tsx`).
 
 ---
 

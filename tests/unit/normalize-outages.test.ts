@@ -665,3 +665,36 @@ describe('compound city labels', () => {
     expect(byCity.has('Pasig & Taguig City')).toBe(false);
   });
 });
+
+describe('normalizeOutages prototype-key safety', () => {
+  it.each(['__proto__', 'constructor', 'toString', 'valueOf'])(
+    'normalizes a city label %s without throwing',
+    (label) => {
+      const input: Outage[] = [
+        {
+          id: 'proto-test',
+          concessionaire: 'maynilad',
+          status: 'active',
+          reason: 'Water Service Interruption',
+          startsAt: new Date('2026-12-18T02:00:00Z'),
+          endsAt: new Date('2026-12-18T08:00:00Z'),
+          affectedAreas: [
+            {
+              barangays: [{ name: 'Barangay Not In Dictionary', city: label, province: 'Metro Manila' }],
+              streets: [],
+              notes: '',
+            },
+          ],
+          source: { url: 'https://example.com/advisories', fetchedAt: new Date() },
+          confidence: 'official' as const,
+        },
+      ];
+
+      const normalized = normalizeOutages(input);
+
+      expect(normalized).toHaveLength(1);
+      expect(normalized[0]?.city).toBe(label);
+      expect(normalized[0]?.affectedAreas[0]?.barangays[0]?.name).toBe('Barangay Not In Dictionary');
+    },
+  );
+});

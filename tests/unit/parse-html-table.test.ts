@@ -28,3 +28,11 @@ describe('parseHtmlTable (sequential calls)', () => {
     ]);
   });
 });
+
+describe('parseHtmlTable input caps', () => {
+  test('rejects an HTML fragment larger than 512 KB with ParseError', () => {
+    const huge = `<table class="advisory-table"><thead><th>City</th></thead><tbody><tr><td>${'a'.repeat(512 * 1024 + 100)}</td></tr></tbody></table>`;
+
+    expect(() => parseHtmlTable(huge)).toThrow(ParseError);
+  });
+});

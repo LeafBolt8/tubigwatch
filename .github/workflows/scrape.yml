@@ -5,13 +5,21 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: scrape-outages
+  cancel-in-progress: false
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Install dependencies
@@ -31,4 +39,4 @@ jobs:
         # mark the source unavailable and overwrite the health a local `npm run sync:maynilad`
         # just recorded from a residential IP. A single-source run leaves Maynilad rows, health
         # and `lastSuccessAt` untouched in Redis.
-        run: npx --yes tsx scripts/scrape.ts --source=manila-water
+        run: npx --no-install tsx scripts/scrape.ts --source=manila-water

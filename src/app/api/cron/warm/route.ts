@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
@@ -18,10 +20,21 @@ export const maxDuration = 300;
  * mismatch is rejected. The check is unconditional, so a deployment with no `CRON_SECRET` rejects
  * every caller instead of leaving the route open.
  */
+function unauthorized() {
+  return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+}
+
 export async function GET(request: NextRequest) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret?.trim()) return unauthorized();
+
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!authHeader) return unauthorized();
+
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const actual = Buffer.from(authHeader);
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    return unauthorized();
   }
 
   const gemini = await getCachedGeminiOutages();
