@@ -2,6 +2,7 @@ import { createOgImage, OG_CONTENT_TYPE, OG_SIZE } from '@/lib/seo/og-template';
 import { canonicalCityName } from '@/lib/utils/city-name';
 import { deslugify } from '@/lib/utils/slugify';
 
+export const runtime = 'nodejs';
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 export const alt = 'TubigWatch water outage advisory';

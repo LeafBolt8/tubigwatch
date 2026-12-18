@@ -26,6 +26,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 4.1.1 | none | Trim the transparent padding on `public/tubigwatch.png` (1777×372) and scale up the header logo | COMPLETE |
 | 6 | `127.0.0.1:3005` | Security audit remediation, per-source 36h staleness, honest error states and Maynilad push parity | COMPLETE |
 | 7 | `127.0.0.1:3005` | PWA and service worker hardening, brand icons, custom 404/error/loading states, map/cities truth, ICS reminders, official channels, a11y polish, E2E deflake | COMPLETE |
+| 8 | `127.0.0.1:3005` | Final release polish: SEO route metadata, real sitemap timestamps, flat brand OG cards, CSP tidy-up, background compression, docs sync, release sign-off | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -33,6 +34,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-18 | 8 | COMPLETE | Final release polish and sign-off; app is **Release-Ready**. Added unique metadata (title, description, canonical, Open Graph, Twitter) to `/`, `/map` and `/privacy`; `buildSitemapEntries()` uses real snapshot timestamps for static routes and latest outage timestamps for city/barangay routes, omits `lastModified` instead of fabricating `new Date()` when missing, and emits no deprecated `changeFrequency`/`priority`. Replaced the OG gradient with a flat `#f8fafc` card, solid `#0284c7` accent bar, droplet SVG and `TubigWatch` lockup; all five OG routes declare Node runtime and the barangay card keeps its cold/offline fallback. CSP adds `object-src 'none'` and removes deprecated `X-XSS-Protection`. `public/background.jpg` compressed 1,839,502 bytes (2752×1536) → 87,226 bytes (1600×893, quality 75) with a temp `System.Drawing` script removed afterward. JSON-LD intentionally omitted because it would need `dangerouslySetInnerHTML` (zero-script-injection invariant); metadata uses Next.js `Metadata` exports. RED 5 files failed / 7 failed | 3 passed → GREEN 22/22 targeted. Gates green: typecheck 0, lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations), test 0 (381 Vitest in 46 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed). Live 3005 checks passed (11 routes 200, custom 404, CSP/header checks, sitemap no changefreq/priority); ports 3000–3005 all `http=000`; zero `.tmp-*` files. |
 | 2026-12-18 | 7 | COMPLETE | Closed Cloudflare primitive F-67c5d58fe7: `public/sw.js` now uses cache `tubigwatch-v2`, precaches `/offline.html`, calls `skipWaiting()` and `clients.claim()`, bypasses `/admin`, `/api/admin`, `/api/cron` and `/api/push`, and only accepts same-origin relative paths in `notificationclick` before focusing a matching window or opening a new one. Deleted dead `public/logo.jpg`; generated `public/icon-512.png` (512×512) and `public/apple-touch-icon.png` (180×180) plus self-contained `public/offline.html`; manifest has 192 any, 512 any and 512 maskable icons. Added custom `not-found.tsx`, polished error/global-error, accurate loading skeletons, `/map` live freshness from cached `fetchedAt` with no AI Extraction copy, `/cities` store-error/staleness notice and real `Updated:` time, three honest map empty states, RFC 5545 `.ics` reminders with 1-hour alarms, official advisories/hotlines bar, inline Copied feedback (no `window.alert`), 44px touch targets, admin label associations, reduced-motion handling, push favorites sanitization, and deterministic map-popup E2E plus custom 404 E2E. RED 25 failed (4 files) → GREEN 30/30 targeted. Full gates green: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (368 Vitest in 43 files + 35 node tests), build 0, e2e 0 (80 passed, 2 skipped). Live 3005 checks passed; ports 3000–3005 all `http=000`. |
 | 2026-12-18 | 6 | COMPLETE | Closed all 9 Cloudflare audit findings and the 3 Pass 5 P0s. Pinned `tsx` as a devDependency and ran non-breaking `npm audit fix` (5 → 3 vulnerabilities; only `next` via `postcss` and breaking `zod` remain). `cron/warm` now fails closed and compares with `timingSafeEqual`. Added `src/lib/push/endpoint-allowlist.ts` (HTTPS only, official push hosts, no credentials/non-default ports), shared `src/lib/push/notify.ts` (send-time allowlist, 404/410 prune, error isolation) wired into both scrapers, 16 KB body cap and IP rate limit on `/api/push/subscribe`, generic admin errors with `/admin` `noindex`, IP rate limit on `/api/outages`, `Map`-based `normalizeOutages`, 2 MB response cap and 512 KB HTML cap, per-source 36h staleness via server `referenceNowMs`, explicit unavailable dashboard state, and hardened workflows with pinned action SHAs. RED 28 failed / 54 passed across 14 files → GREEN 106/106 targeted; full gates green (338 Vitest in 38 files + 35 node tests; e2e 78 passed, 2 skipped, 0 failed). Live `127.0.0.1:3005` checks passed; all ports `http=000`. |
 | 2026-12-15 | 4.1.1 | COMPLETE | `public/tubigwatch.png` was a 2048×512 PNG with transparent padding (ink box 1761×356 at x=139, y=79, more than 5% on every side), so the wordmark drew small inside its box. A temporary PowerShell `System.Drawing` probe measured the ink box and cropped the asset to 1777×372 (ink plus 8px margin), lossless RGBA. `src/components/dashboard.tsx` now sets `width={1777}`/`height={372}`, `sizes="(min-width: 640px) 340px, 250px"` and `className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"`. Rendered size measured by Playwright: Desktop Chrome 336.0×70.0, Mobile Safari 229.3×48.0, 320px viewport 191×40 (the card inner width there is 206px, so `h-10` keeps the ratio without clamping). The PNG has transparency on a `bg-white` card, so no `mix-blend-multiply`. `tests/e2e/brand-logo.spec.ts` now has 3 tests × 2 projects (attributes and trimmed ratio, per-viewport minimum width, 320px fit). RED 6 failed → GREEN 6 passed. Five gates green, ports 3000–3005 all `http=000`, no dev port, no Redis write, local commit only (no push). |
@@ -795,6 +797,28 @@ ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
 .tmp-* files in the repo: 0
 ```
 
+## 7.15 Pass 8 verification evidence (verbatim)
+
+```
+RED   Test Files 5 failed (5), Tests 7 failed | 3 passed (10), EXIT=1
+GREEN Test Files 5 passed (5), Tests 22 passed (22), EXIT=0
+
+background.jpg: 2752x1536 / 1,839,502 bytes -> 1600x893 / 87,226 bytes (JPEG quality 75)
+temp System.Drawing script: created in $TEMP, deleted afterward; script_remains=no
+
+typecheck=0
+lint=0       0 errors, 0 warnings; antislop: no violations in 97 file(s)
+test=0       Test Files 46 passed (46), Tests 381 passed (381); node --test: 35 pass, 0 fail
+build=0      Generating static pages (15/15), 19 routes
+e2e=0        80 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+
+live 3005: GET /?source=fixtures 200; /map?source=fixtures 200; /cities?source=fixtures 200; /privacy 200; /admin 200; /sitemap.xml 200; /robots.txt 200; /opengraph-image 200 (image/png); /manifest.json 200; /sw.js 200; /offline.html 200; /does-not-exist-404 404 custom markup
+headers: CSP contains object-src 'none' and script-src 'self' 'unsafe-inline'; X-XSS-Protection absent; X-Content-Type-Options: nosniff; Cross-Origin-Opener-Policy: same-origin
+sitemap.xml: <changefreq> 0, <priority> 0, <loc> 4 (offline Redis: static routes only, no fabricated lastmod)
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
 ## 8. Backlog
 
 Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
@@ -805,9 +829,8 @@ Still open:
 
 - **The real workflow run.** The `Scheduled Scrape` job has not run with `--source=manila-water` yet, so production preservation of Maynilad health is proven by unit tests and by the code path, not in production Redis.
 - **Gemini fallback quota.** The local key answers 429, so no grounded row has been seen. Give it a key with quota before calling that path proven.
-- **JSON-LD structured data.** Blocked by the "no `dangerouslySetInnerHTML`" invariant. Needs a written exception before any markup is added.
-- **`src/lib/seo/sitemap.ts`** still writes `changeFrequency` and `priority`, which Google ignores.
+Closed and removed from this list in Pass 8: `src/lib/seo/sitemap.ts` no longer writes `changeFrequency` or `priority` and now uses real snapshot and outage timestamps; JSON-LD is intentionally omitted because it would require `dangerouslySetInnerHTML`, which the project forbids, while route metadata is supplied by the Next.js `Metadata` API. The app is **Release-Ready**; the remaining open items above are operational verifications, not release blockers.
 
 ## 9. Next action
 
-Xavi audits and pushes the local commits up to and including Pass 4, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which the `TubigWatch-Maynilad-Sync` Task Scheduler job now runs every 6 hours on this machine, and which the operator has already proven live (0 outages, freshness fresh, no source errors, 5 Manila Water outages preserved).
+The app is **Release-Ready** at the Pass 8 checkpoint. Xavi audits and pushes the local commits, including Pass 7 and Pass 8, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which the `TubigWatch-Maynilad-Sync` Task Scheduler job now runs every 6 hours on this machine, and which the operator has already proven live (0 outages, freshness fresh, no source errors, 5 Manila Water outages preserved).

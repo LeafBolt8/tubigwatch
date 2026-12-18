@@ -1,3 +1,5 @@
+import type { Metadata } from 'next';
+
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 import type { Outage } from '@/lib/schemas/outage';
@@ -10,6 +12,28 @@ import { Map as MapIcon } from 'lucide-react';
 import MapClient from '@/components/map-client';
 
 const DEV = process.env.NODE_ENV !== 'production';
+
+const MAP_TITLE = 'Outage Map | TubigWatch';
+const MAP_DESCRIPTION =
+  'View Metro Manila water outages by city and barangay on an interactive map. Track active and scheduled Maynilad and Manila Water advisories.';
+
+export const metadata: Metadata = {
+  title: MAP_TITLE,
+  description: MAP_DESCRIPTION,
+  alternates: { canonical: '/map' },
+  openGraph: {
+    title: MAP_TITLE,
+    description: MAP_DESCRIPTION,
+    url: '/map',
+    siteName: 'TubigWatch',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: MAP_TITLE,
+    description: MAP_DESCRIPTION,
+  },
+};
 
 type Mode = 'live' | 'fixtures';
 

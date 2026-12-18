@@ -1,6 +1,6 @@
 # PRD.md — TubigWatch product requirements
 
-Status: v1 live. The Maynilad Recovery Upgrade (Passes 1–3.4) is shipped: the Pass 0 partial-source wipeout is fixed and closed, Maynilad is read by a local headed sync, and the cloud cron reads Manila Water only. Pass 4 shipped the resident UX polish: an honest snapshot time in the header, forgiving search, a pinned areas summary strip and the six missing Rizal coordinates. Open items are listed in Section 6 and none of them is a lost-data defect. This document covers the shipped product and that upgrade.
+Status: v1 **Release-Ready**. The Maynilad Recovery Upgrade (Passes 1–3.4) is shipped: the Pass 0 partial-source wipeout is fixed and closed, Maynilad is read by a local headed sync, and the cloud cron reads Manila Water only. Pass 4 shipped resident UX polish, Passes 6–7 closed security/PWA/truth/a11y work, and Pass 8 completed final release polish: unique route metadata, real sitemap timestamps without deprecated fields, flat brand OG cards, CSP tidy-up, mobile background compression and full docs sync. Open items are listed in Section 6 and none of them is a lost-data defect or release blocker. This document covers the shipped product and that upgrade.
 
 ## 1. Problem statement
 
@@ -57,11 +57,14 @@ Resolved defect (Pass 0, kept as history):
 
 **FR-9 Resident reminders and official channels.** Outage cards with a valid start/end window offer an `.ics` download containing a one-hour pre-outage alarm. The dashboard links both concessionaires' official Facebook pages and hotlines (`1626` Maynilad, `1627` Manila Water). A self-contained offline page provides Retry and the same hotlines, and unknown routes render a branded 404 with links to the dashboard, cities and map.
 
+**FR-10 Final release SEO, assets and security polish.** `/`, `/map` and `/privacy` export unique titles, descriptions, canonical URLs, Open Graph and Twitter cards. `/sitemap.xml` uses real snapshot and outage timestamps, omits missing timestamps instead of fabricating them, and emits no deprecated `changeFrequency`/`priority`. All Open Graph image routes run on Node.js with a flat TubigWatch card (no gradients), and the barangay card falls back safely when the cache is cold or offline. CSP adds `object-src 'none'` and removes deprecated `X-XSS-Protection`. The mobile background is compressed under 250 KB.
+
 ## 5. Security, performance and accessibility requirements
 
 Security:
 
-- Keep every header in `next.config.ts`: CSP, HSTS, CORP, COOP, `X-Frame-Options: DENY`, `nosniff`, referrer policy, permissions policy.
+- Keep every header in `next.config.ts`: CSP (including `object-src 'none'` and no deprecated `X-XSS-Protection`), HSTS, CORP, COOP, `X-Frame-Options: DENY`, `nosniff`, referrer policy, permissions policy.
+- Keep zero `dangerouslySetInnerHTML`. JSON-LD is intentionally omitted because a `<script type="application/ld+json">` block would require that API; route metadata uses Next.js `Metadata` exports instead. Any future JSON-LD needs a written exception first.
 - Timing-safe admin and cron comparison; cron fails closed when `CRON_SECRET` is missing; rate limiting on API routes; Zod validation of every query parameter; length caps on search input, push request bodies (16 KB), upstream bodies (2 MB) and parsed HTML (512 KB).
 - Push subscription endpoints must be HTTPS URLs on official Web Push hosts (no credentials, no non-default ports) and are checked at subscribe time and send time.
 - No secrets in code, logs, or documents. `.env*` stays gitignored. Admin errors return generic messages while server logs keep redacted detail; `/admin` is `noindex`.
@@ -74,6 +77,7 @@ Performance:
 
 - First render must not wait on a multi-minute scrape. The dashboard reads the Redis snapshot.
 - Anti-slop and Google Modern Web Guidance baseline compliance: no layout shift, reserved image space, mobile-first layout that works at 320px.
+- The full-screen background asset is 87,226 bytes at 1600×893 (JPEG quality 75), down from 1,839,502 bytes at 2752×1536, so it does not dominate mobile data.
 
 Accessibility:
 
@@ -84,6 +88,8 @@ CI:
 - Five gates, all must exit 0: `npm run typecheck`, `npm run lint` (ESLint plus `node scripts/check-antislop.mjs`), `npm run test` (Vitest plus the guardrail's own `node --test` suite), `npm run build`, `npm run e2e`.
 
 ## 6. Acceptance criteria
+
+Status after Pass 8 (2026-12-18): **Release-Ready**. The criteria through Pass 8 are met and their gates are green on local commits. Pass 8 added unique metadata to `/`, `/map` and `/privacy`; real snapshot/outage timestamps and no deprecated fields in the sitemap; flat brand OG cards on Node runtime with safe barangay fallback; CSP `object-src 'none'` with deprecated `X-XSS-Protection` removed; compressed mobile background (1,839,502 bytes 2752×1536 → 87,226 bytes 1600×893 at JPEG quality 75); and synced docs. JSON-LD remains intentionally omitted under the zero-`dangerouslySetInnerHTML` invariant. Five gates green: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (381 Vitest in 46 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed); live checks on 3005 passed and ports 3000–3005 are `http=000`.
 
 Status after Pass 7 (2026-12-18): the criteria through Pass 7 are met and their gates are green on local commits. Pass 7 closed Cloudflare primitive F-67c5d58fe7, hardened the service worker with cache cleanup, offline fallback and same-origin notification-click validation, added 512/180 brand icons and removed `logo.jpg`, added a branded 404/error/loading states, removed stale AI Extraction and server-clock freshness from `/map`, surfaced errors and staleness on `/cities`, added `.ics` reminders with a one-hour alarm, an official advisories/hotlines bar, inline copy feedback, 44px controls, admin label associations, reduced-motion support and push favorites sanitization. Five gates green: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (368 Vitest in 43 files + 35 node tests), build 0, e2e 0 (80 passed, 2 skipped, 0 failed); live checks on 3005 passed and ports 3000–3005 are `http=000`.
 
@@ -143,7 +149,7 @@ Pass 3 status, criterion by criterion:
 - Degraded banner: **met**. `?source=fixtures&health=degraded` shows the unreachable copy, the last confirmed time in Manila time and the `browser fetch returned 403` reason, in both projects, at 320 px without horizontal scroll.
 - Healthy banner: **met for the fixture state**. `?source=fixtures` (both sources `ok`) renders no banner. The banner has still never rendered from a real Maynilad success, because no success has happened yet.
 - SEO checks: **met** for `/cities`, `/city/*`, `/barangay/*`, `/robots.txt` and `/sitemap.xml` — self-referencing canonicals, one `h1`, one `main`, `lang="en"`, OG and Twitter tags present in the server HTML.
-- JSON-LD: **not done**. The repository invariant forbids `dangerouslySetInnerHTML`, which is how a JSON-LD block would be emitted. This needs a written exception first; it is not a Pass 3 regression.
+- JSON-LD: **intentionally omitted by design**. The repository invariant forbids `dangerouslySetInnerHTML`, which a JSON-LD `<script type="application/ld+json">` block would require. Pass 8 keeps this as a deliberate security choice: structured metadata comes from the Next.js `Metadata` API, and adding JSON-LD later needs a written exception first.
 - All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0, build 0, e2e 0; ports 3000 to 3003 all `http=000`.
 - Pass 3.1 live dry-run: **degraded, quota-limited**. The local key answered 429 (quota exhausted) in 346 ms, and the helper returned 0 rows with a clean message and no secret in it. No grounded row has been produced yet, from this machine or from a runner.
 - Live Maynilad recovery: **pending**. Maynilad still answers 403 to every `/wp-json/interruptions/*` route and to `/wp/v2/posts` from this network, inside a real browser too. The product reports `unavailable`, which is honest. Verification must come from a GitHub Actions runner (`Scheduled Scrape`), which has not run yet.

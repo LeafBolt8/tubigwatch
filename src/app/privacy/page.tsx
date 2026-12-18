@@ -1,4 +1,27 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
+
+const PRIVACY_TITLE = 'Privacy Policy | TubigWatch';
+const PRIVACY_DESCRIPTION =
+  'Learn how TubigWatch uses geolocation, push notification subscriptions and public water advisory sources, and why it does not track you.';
+
+export const metadata: Metadata = {
+  title: PRIVACY_TITLE,
+  description: PRIVACY_DESCRIPTION,
+  alternates: { canonical: '/privacy' },
+  openGraph: {
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+    url: '/privacy',
+    siteName: 'TubigWatch',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+  },
+};
 
 export default function PrivacyPage() {
   return (

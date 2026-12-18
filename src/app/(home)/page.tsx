@@ -1,3 +1,5 @@
+import type { Metadata } from 'next';
+
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 import type { Outage } from '@/lib/schemas/outage';
@@ -8,6 +10,28 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 
 import Dashboard from '@/components/dashboard';
+
+const HOME_TITLE = 'Metro Manila Water Outage Tracker | TubigWatch';
+const HOME_DESCRIPTION =
+  'Track live Maynilad and Manila Water water service advisories across Metro Manila, including active and scheduled outages by city and barangay.';
+
+export const metadata: Metadata = {
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  alternates: { canonical: '/' },
+  openGraph: {
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    url: '/',
+    siteName: 'TubigWatch',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+  },
+};
 
 export const maxDuration = 300;
 const DEV = process.env.NODE_ENV !== 'production';

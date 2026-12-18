@@ -4,6 +4,8 @@ Owner: Xavi (architect / DeepSeek-side planner).
 Executor: Iniesta (Windows 11 terminal executor).
 This file is the single cold-start document. Read it top to bottom before touching the repo.
 
+Release status (Pass 8, 2026-12-18): **Release-Ready** — SEO metadata, real sitemap timestamps, flat brand OG cards, CSP tidy-up, mobile background compression and the five-document sync are complete; local gates and live checks on `127.0.0.1:3005` are green.
+
 ---
 
 ## Section A — Boot Instructions, Rolling-Wave Roadmap & Verified Skill Inventory
@@ -75,6 +77,7 @@ Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&
 | 5.5 | none | Source-only Cloudflare security audit (10 units; 9 confirmed findings, 2 primitives). |
 | 6 | `127.0.0.1:3005` | Security audit remediation, per-source staleness, honest error state, Maynilad push parity, workflow hardening. |
 | 7 | `127.0.0.1:3005` | PWA/service worker hardening, brand icons, 404/error/loading states, map/cities truth, ICS reminders, official channels, a11y polish, E2E deflake. |
+| 8 | `127.0.0.1:3005` | Final release polish: unique route metadata, real sitemap timestamps, flat brand OG cards, CSP tidy-up, mobile background compression, full docs sync and release sign-off. |
 
 Pass 1 (no new dependency expected):
 
@@ -185,11 +188,11 @@ Data invariants:
 
 Security invariants (`next.config.ts` headers, verified on every route):
 
-- CSP: `default-src 'self'`, `connect-src 'self' https://www.mayniladwater.com.ph https://www.manilawater.com`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`.
-- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: strict-origin-when-cross-origin`.
+- CSP: `default-src 'self'`, `object-src 'none'`, `connect-src 'self' https://www.mayniladwater.com.ph https://www.manilawater.com`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`.
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: strict-origin-when-cross-origin`; deprecated `X-XSS-Protection` is removed.
 - `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`.
 - Admin routes use timing-safe comparison of the submitted password against `ADMIN_PASSWORD`; API routes are rate limited (`@upstash/ratelimit`).
-- No `dangerouslySetInnerHTML` anywhere. Advisory prose renders as plain text.
+- No `dangerouslySetInnerHTML` anywhere. Advisory prose renders as plain text. JSON-LD is intentionally omitted because a `<script type="application/ld+json">` block would require `dangerouslySetInnerHTML`; structured metadata comes from Next.js `Metadata` exports, and any future JSON-LD needs a written exception first.
 - Secrets never appear in source, logs, or these documents. `.env*` is gitignored; `.env.example` lists names only: `GEMINI_API_KEY`, `ADMIN_PASSWORD`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NEXT_PUBLIC_SITE_URL`, plus Vercel-injected `KV_REST_API_*` / `UPSTASH_REDIS_REST_*`.
 
 Determinism and hygiene:
@@ -235,6 +238,8 @@ public/offline.html
 public/sw.js
 public/tubigwatch.png
 ```
+
+Public asset weight (Pass 8): `public/background.jpg` is a 1600×893 JPEG at 87,226 bytes (quality 75, down from 2752×1536 and 1,839,502 bytes). It backs the fixed full-screen body background in `src/app/globals.css` and was re-encoded with a temporary `System.Drawing` script in `$TEMP` that was deleted afterward.
 
 Service worker `public/sw.js` (Pass 7, cache `tubigwatch-v2`) precaches `/manifest.json`, `/icon.svg` and `/offline.html`, calls `self.skipWaiting()` on install, deletes stale caches and calls `self.clients.claim()` on activate, and never caches `/admin`, `/api/admin`, `/api/cron`, `/api/push` or non-GET requests. Navigations use network-first, then a cached page, then `/offline.html`; notification clicks accept only same-origin relative paths that start with `/` and not `//` or a backslash after the leading slash, and focus a matching client window before opening a new one (F-67c5d58fe7 closed). `public/offline.html` is a self-contained, zero-gradient fallback with a Retry form and Maynilad `1626` / Manila Water `1627` hotlines. Brand icons: `public/icon-512.png` (512×512) and `public/apple-touch-icon.png` (180×180) are white droplets on a solid `#0284c7` background; `public/logo.jpg` was deleted as dead weight.
 
@@ -397,6 +402,8 @@ Read-time callers: `buildCityDirectory` (`/cities`), `rawCityLabelsInOutages` (s
 | `/barangay/[slug]/opengraph-image` | generated image |
 | `/_not-found` | framework page |
 
+All five `opengraph-image.tsx` routes declare `runtime = 'nodejs'`. `/barangay/[slug]/opengraph-image` reads through `getCachedGeminiOutages()` inside a try/catch so a cold or offline cache falls back to a slug-labelled card instead of throwing.
+
 Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.tsx`, `admin/layout.tsx` (Pass 6: `noindex, nofollow`).
 
 ### D.9 Pass 6 security and reliability remediation
@@ -414,6 +421,15 @@ Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.
 - **Service worker:** cache `tubigwatch-v2`; `SHELL_ASSETS` includes `/offline.html`; bypass list covers `/admin`, `/api/admin`, `/api/cron` and `/api/push`; `safeNotificationPath()` rejects external URLs, protocol-relative URLs, `javascript:` and backslash tricks before `notificationclick` focuses a matching client or calls `openWindow`.
 - **Data truth:** `/map` live branch derives freshness and errors from `getCachedGeminiOutages()` and formats `fetchedAt` (`Snapshot time unavailable` when null), with no AI Extraction copy. `/cities` shows a `role="status"` notice for store errors or per-source staleness (via `staleSourceKeys`) and the real `Updated:` time. `MapClient` separates no-outages, filtered-empty and unavailable messages.
 - **Resident utilities and a11y:** `src/lib/utils/calendar-ics.ts` builds an RFC 5545 event with escaped text, safe filename slug, `TRIGGER:-PT1H` and null for invalid windows; outage cards offer Remind, inline Copied feedback and 44px action controls; the dashboard adds official Facebook/hotline links and reduced-motion scrolling; `InstallPrompt`, `AdminPage` labels, `not-found.tsx`, error boundaries and loading skeletons are polished. `sanitizeFavoritesForPush()` caps/trims/dedupes favorites before `/api/push/subscribe`.
+
+### D.11 Pass 8 final release polish
+
+- **Unique route metadata:** `/`, `/map` and `/privacy` export their own `metadata` with unique title/description, canonical path, Open Graph and Twitter `summary_large_image` cards matching `/cities`. Root `metadataBase` in `layout.tsx` resolves relative canonicals.
+- **Real sitemap timestamps:** `buildSitemapEntries(outages, baseUrl, snapshotAt, historicalOutages)` (alias `buildSitemap`) omits deprecated `changeFrequency` and `priority`. Static routes use the real snapshot timestamp (`fetchedAt`; epoch zero, null and NaN are missing); city and barangay routes use the latest real timestamp among the outage fields (`source.fetchedAt`, `startsAt`, `endsAt`, `estimatedRestoration`). Missing timestamps omit `lastModified` instead of fabricating `new Date()`. `src/app/sitemap.ts` passes `data.fetchedAt` and historical rows through; `getHistoricalOutages()` remains fail-open.
+- **Flat brand OG cards:** `src/lib/seo/og-template.tsx` renders a flat `#f8fafc` civic card with a solid `#0284c7` top accent bar, a white water-droplet SVG in a `#0284c7` tile and the `TubigWatch` lockup, with zero CSS gradients. All five `opengraph-image.tsx` routes declare `runtime = 'nodejs'`. The barangay card keeps its safe fallback around `getCachedGeminiOutages()` for cold or offline Redis.
+- **CSP tidy-up:** `next.config.ts` adds `object-src 'none'` and removes deprecated `X-XSS-Protection`; `default-src`, `'unsafe-inline'` script/style for Next bootstrap, `frame-ancestors`, `base-uri`, `form-action`, `nosniff`, `X-Frame-Options`, HSTS, referrer policy, permissions policy, CORP and COOP remain.
+- **Mobile background:** `public/background.jpg` was re-encoded with a temporary `System.Drawing` script in `$TEMP` (deleted afterward): 2752×1536 / 1,839,502 bytes → 1600×893 / 87,226 bytes, JPEG quality 75, HighQualityBicubic.
+- **Release status:** README, this file, STATUS, HANDOFF and PRD are synced; the app is **Release-Ready** pending Xavi's push and the operational checks still tracked in `STATUS.md` (first production workflow run and Gemini quota).
 
 ---
 

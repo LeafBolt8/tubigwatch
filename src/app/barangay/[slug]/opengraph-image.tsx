@@ -6,6 +6,7 @@ import { deslugify } from '@/lib/utils/slugify';
 
 const DEV = process.env.NODE_ENV !== 'production';
 
+export const runtime = 'nodejs';
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 export const alt = 'TubigWatch barangay water advisory';
