@@ -4,6 +4,7 @@ import type { Outage } from '@/lib/schemas/outage';
 import { findBarangayBySlug } from '@/lib/utils/barangay-slug';
 import { getCityCoords } from '@/lib/utils/geo';
 import { computeStatus } from '@/lib/utils/outage-status';
+import { formatSnapshotStamp } from '@/lib/utils/snapshot-freshness';
 import Link from 'next/link';
 import { Map as MapIcon } from 'lucide-react';
 import MapClient from '@/components/map-client';
@@ -18,6 +19,8 @@ type PageData = {
   freshness: 'fresh' | 'stale' | 'unavailable';
   sourceErrors: Array<string>;
   truncated: boolean;
+  snapshotAt: number | null;
+  referenceNowMs: number;
 };
 
 function statusCounts(outages: Outage[], now: Date): { active: number; scheduled: number } {
@@ -48,6 +51,8 @@ export default async function MapPage(props: { searchParams: Promise<Record<stri
       freshness: 'fresh',
       sourceErrors: ['fixtures mode — not live data'],
       truncated: false,
+      snapshotAt: null,
+      referenceNowMs: now.getTime(),
     };
   } else if (DEV && process.env.GEMINI_API_KEY === undefined) {
     pageData = {
@@ -56,26 +61,28 @@ export default async function MapPage(props: { searchParams: Promise<Record<stri
       freshness: 'fresh',
       sourceErrors: ['fixtures mode — not live data (dev fallback, no GEMINI_API_KEY)'],
       truncated: false,
+      snapshotAt: null,
+      referenceNowMs: now.getTime(),
     };
   } else {
     const gemini = await getCachedGeminiOutages();
-    const sourceErrors: Array<string> = [];
-    for (const err of gemini.errors) {
-      sourceErrors.push(err);
-    }
-    if (process.env.GEMINI_API_KEY === undefined || process.env.GEMINI_API_KEY === '') {
-      sourceErrors.push('Gemini API key not configured — AI extraction is unavailable');
-    }
+    const sourceErrors = gemini.errors;
+    const freshness: PageData['freshness'] =
+      sourceErrors.length === 0 ? 'fresh' : gemini.outages.length === 0 ? 'unavailable' : 'stale';
     pageData = {
       mode: 'live',
       outages: gemini.outages,
-      freshness: 'fresh',
+      freshness,
       sourceErrors,
       truncated: false,
+      snapshotAt: gemini.fetchedAt,
+      referenceNowMs: gemini.referenceNowMs,
     };
   }
 
-  const { outages, freshness, sourceErrors } = pageData;
+  const { mode, outages, freshness, sourceErrors, snapshotAt, referenceNowMs } = pageData;
+  const snapshotStamp = formatSnapshotStamp(snapshotAt, referenceNowMs);
+  const updatedLabel = snapshotStamp.kind === 'exact' ? snapshotStamp.time : snapshotStamp.label;
   const barangayParam =
     typeof searchParams.barangay === 'string' ? searchParams.barangay : undefined;
   // Resolve against the full dataset: a restored row is not drawn, but its barangay page can still
@@ -93,7 +100,7 @@ export default async function MapPage(props: { searchParams: Promise<Record<stri
   const sourceLine =
     isFixtures
       ? `Source: Maynilad + Manila Water · Data mode: fixtures (not live)`
-      : `Source: Maynilad · AI Extraction · Updated: ${now.toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', hour12: false })}`;
+      : `Source: Maynilad and Manila Water · Updated: ${updatedLabel}`;
 
   return (
     <main className="mx-4 my-8 md:mx-auto max-w-[90rem] px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-relaxed">
@@ -121,13 +128,24 @@ export default async function MapPage(props: { searchParams: Promise<Record<stri
       </div>
 
       {freshness !== 'fresh' && (
-        <p className="mb-6 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-zinc-900 leading-relaxed">
-          Source unavailable: {freshness === 'stale' ? 'stale' : freshness === 'unavailable' ? 'unavailable' : sourceErrors.join('; ')}
-        </p>
+        <div
+          role="status"
+          className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 leading-relaxed"
+        >
+          <p className="font-semibold">Some map data could not be refreshed.</p>
+          <p className="mt-1 text-sm font-medium">
+            {sourceErrors.length > 0
+              ? sourceErrors.join('; ')
+              : freshness === 'stale'
+                ? 'The stored snapshot is stale.'
+                : 'The outage store is unavailable.'}
+          </p>
+        </div>
       )}
 
       <MapClient
         outages={visibleOutages}
+        sourceErrors={mode === 'live' ? sourceErrors : []}
         initialCenter={handoffCenter}
         highlightedBarangay={barangaySpot?.name}
       />

@@ -82,6 +82,7 @@ function FilterGroup<T extends string>({ label, value, options, onChange }: Filt
 
 type MapClientProps = {
   outages: Outage[];
+  sourceErrors?: string[];
   /** Resolved server-side from `?barangay=` against the unfiltered dataset. */
   initialCenter?: [number, number];
   highlightedBarangay?: string;
@@ -89,6 +90,7 @@ type MapClientProps = {
 
 export default function MapClient({
   outages,
+  sourceErrors = [],
   initialCenter,
   highlightedBarangay,
 }: MapClientProps) {
@@ -140,6 +142,12 @@ export default function MapClient({
     if (providerFilter !== 'all' && outage.concessionaire !== providerFilter) return false;
     return true;
   });
+  const unavailable = sourceErrors.length > 0 && outages.length === 0;
+  const emptyMessage = unavailable
+    ? 'Map data temporarily unavailable.'
+    : filtersActive
+      ? 'No outages match your current filters.'
+      : 'No active or scheduled outages reported right now.';
 
   // The polygons are the only place an advisory's location is visible. This list carries the same
   // information as text, so a screen reader or a keyboard user never has to read a canvas.
@@ -176,7 +184,7 @@ export default function MapClient({
         />
         {filtersActive && filteredOutages.length === 0 && (
           <p role="status" className="text-sm font-medium text-zinc-600">
-            No outages match the selected filters.
+            No outages match your current filters.
           </p>
         )}
       </div>
@@ -215,7 +223,9 @@ export default function MapClient({
           Affected Barangays ({affectedAreas.length})
         </h2>
         {affectedAreas.length === 0 ? (
-          <p className="text-lg text-zinc-500">No outages match your current filters.</p>
+          <p role={unavailable ? 'status' : undefined} className="text-lg text-zinc-500">
+            {emptyMessage}
+          </p>
         ) : (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {affectedAreas.map((area) => (

@@ -55,6 +55,8 @@ Resolved defect (Pass 0, kept as history):
 
 **FR-8 Canonical city labels.** One display name per LGU, with compound splitting, a diacritic fold and two spelling aliases, applied on read and on write so a typo never becomes a second city row (`src/lib/utils/city-canonical.ts`).
 
+**FR-9 Resident reminders and official channels.** Outage cards with a valid start/end window offer an `.ics` download containing a one-hour pre-outage alarm. The dashboard links both concessionaires' official Facebook pages and hotlines (`1626` Maynilad, `1627` Manila Water). A self-contained offline page provides Retry and the same hotlines, and unknown routes render a branded 404 with links to the dashboard, cities and map.
+
 ## 5. Security, performance and accessibility requirements
 
 Security:
@@ -65,6 +67,8 @@ Security:
 - No secrets in code, logs, or documents. `.env*` stays gitignored. Admin errors return generic messages while server logs keep redacted detail; `/admin` is `noindex`.
 - ReDoS-safe regexes in every parser and in the anti-slop guardrail.
 - GitHub Actions use least-privilege `permissions`, concurrency, timeouts and full commit SHA pins; `tsx` runs from the locked local devDependency.
+- The service worker uses cache `tubigwatch-v2`, bypasses admin/cron/push routes, falls back to `/offline.html` for failed navigations, and only allows safe same-origin relative paths for notification clicks. Push favorites are sanitized before syncing.
+- Accessibility: 44px controls on install/dismiss and outage actions, associated admin labels, visible focus states, inline live-region copy feedback (no native alerts), and reduced-motion handling for smooth scroll and pulse skeletons.
 
 Performance:
 
@@ -80,6 +84,8 @@ CI:
 - Five gates, all must exit 0: `npm run typecheck`, `npm run lint` (ESLint plus `node scripts/check-antislop.mjs`), `npm run test` (Vitest plus the guardrail's own `node --test` suite), `npm run build`, `npm run e2e`.
 
 ## 6. Acceptance criteria
+
+Status after Pass 7 (2026-12-18): the criteria through Pass 7 are met and their gates are green on local commits. Pass 7 closed Cloudflare primitive F-67c5d58fe7, hardened the service worker with cache cleanup, offline fallback and same-origin notification-click validation, added 512/180 brand icons and removed `logo.jpg`, added a branded 404/error/loading states, removed stale AI Extraction and server-clock freshness from `/map`, surfaced errors and staleness on `/cities`, added `.ics` reminders with a one-hour alarm, an official advisories/hotlines bar, inline copy feedback, 44px controls, admin label associations, reduced-motion support and push favorites sanitization. Five gates green: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (368 Vitest in 43 files + 35 node tests), build 0, e2e 0 (80 passed, 2 skipped, 0 failed); live checks on 3005 passed and ports 3000–3005 are `http=000`.
 
 Status after Pass 6 (2026-12-18): the criteria through Pass 6 are met and their gates are green on local commits. Pass 6 closed 9/9 Cloudflare audit findings and 3/3 Pass 5 P0s: per-source 36-hour staleness with a server reference time, an explicit unavailable dashboard state with `Snapshot time unavailable` (never `All clear!`), and shared Maynilad push parity with allowlist, pruning, error isolation and `--dry-run` skip. Five gates green: typecheck, lint (0 errors/warnings, 0 antislop violations in 92 files), test (338 Vitest in 38 files + 35 node tests), build, e2e (78 passed, 2 skipped, 0 failed).
 

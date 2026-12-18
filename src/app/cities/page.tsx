@@ -6,7 +6,9 @@ import { getHistoricalOutages } from '@/lib/cache/history';
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 import type { Outage } from '@/lib/schemas/outage';
+import { staleSourceKeys } from '@/lib/schemas/source-health';
 import { buildCityDirectory } from '@/lib/utils/city-directory';
+import { formatSnapshotStamp } from '@/lib/utils/snapshot-freshness';
 import { canonicalCityName, citySlug } from '@/lib/utils/city-name';
 import { CITY_COORDS } from '@/lib/utils/geo';
 
@@ -52,15 +54,26 @@ export default async function CitiesPage({ searchParams }: CitiesPageProps) {
   const fixturesFallback = isFixtures || (DEV && process.env.GEMINI_API_KEY === undefined);
 
   let source: Outage[];
+  let sourceErrors: string[] = [];
+  let fetchedAt: number | null = null;
+  let referenceNowMs = 0;
+  let staleSources: Array<'maynilad' | 'manila_water'> = [];
   if (fixturesFallback) {
     source = outageFixtures;
   } else {
-    const live = (await getCachedGeminiOutages()).outages;
+    const data = await getCachedGeminiOutages();
+    sourceErrors = data.errors;
+    fetchedAt = data.fetchedAt;
+    referenceNowMs = data.referenceNowMs;
+    staleSources = data.sourceStatus ? staleSourceKeys(data.sourceStatus, data.referenceNowMs) : [];
     const archive = await getHistoricalOutages();
     // A cold deploy has no archive yet; the live snapshot must still produce a directory.
-    source = archive.length > 0 ? archive : live;
+    source = archive.length > 0 ? archive : data.outages;
   }
 
+  const snapshotStamp = formatSnapshotStamp(fetchedAt, referenceNowMs);
+  const updatedLabel = snapshotStamp.kind === 'exact' ? snapshotStamp.time : snapshotStamp.label;
+  const hasStoreIssue = !fixturesFallback && (sourceErrors.length > 0 || staleSources.length > 0);
   const entries = buildCityDirectory(source, new Date());
 
   // The city page resolves labels against CITY_COORDS plus the labels in its own dataset, so the
@@ -100,11 +113,36 @@ export default async function CitiesPage({ searchParams }: CitiesPageProps) {
           outage history.
         </p>
         <p className="mt-1 text-sm font-medium text-zinc-500">
-          {isFixtures
+          {fixturesFallback
             ? 'Data mode: fixtures (not live)'
-            : `${rows.length} ${rows.length === 1 ? 'city' : 'cities'} on record.`}
+            : `${rows.length} ${rows.length === 1 ? 'city' : 'cities'} on record. Updated: ${updatedLabel}`}
         </p>
       </header>
+
+      {hasStoreIssue && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900"
+        >
+          <p className="font-semibold">Some outage data could not be refreshed.</p>
+          {sourceErrors.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-sm leading-relaxed">
+              {sourceErrors.map((error) => (
+                <li key={error}>{error}</li>
+              ))}
+            </ul>
+          )}
+          {staleSources.length > 0 && (
+            <p className="mt-2 text-sm leading-relaxed">
+              {staleSources
+                .map((key) => (key === 'maynilad' ? 'Maynilad' : 'Manila Water'))
+                .join(' and ')}{' '}
+              has not updated for more than 36 hours.
+            </p>
+          )}
+        </div>
+      )}
 
       {rows.length === 0 ? (
         <div className="text-center py-12 px-8 bg-white rounded-2xl border border-slate-200 shadow-sm">

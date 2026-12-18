@@ -74,6 +74,7 @@ Pass 3 recon, same network (`/wp-json/wp/v2/posts?search=maintenance+activities&
 | 3.2 | none | Local headed-browser Maynilad sync (`npm run sync:maynilad`), free Cloudflare bypass. |
 | 5.5 | none | Source-only Cloudflare security audit (10 units; 9 confirmed findings, 2 primitives). |
 | 6 | `127.0.0.1:3005` | Security audit remediation, per-source staleness, honest error state, Maynilad push parity, workflow hardening. |
+| 7 | `127.0.0.1:3005` | PWA/service worker hardening, brand icons, 404/error/loading states, map/cities truth, ICS reminders, official channels, a11y polish, E2E deflake. |
 
 Pass 1 (no new dependency expected):
 
@@ -217,23 +218,25 @@ Anti-slop guardrail — `node scripts/check-antislop.mjs` (part of `npm run lint
 - Rules live in `scripts/antislop-rules.mjs`; the CLI accepts `--glass-cap=N`, `--json`, `--quiet`.
 - `DEFAULT_GLASS_CAP` caps backdrop-blur elements per file. Exceeding it is a violation.
 - Directory and path defaults (`DEFAULT_IGNORE_DIRS`, `DEFAULT_IGNORE_PATH_RE`) skip build output, vendored copies and test/spec files.
-- Current state: no violations in 89 files. A violation exits 1 and fails the build.
+- Current state: no violations in 97 files. A violation exits 1 and fails the build.
 - Google Modern Web Guidance baseline applies to every UI change in Passes 1 and 3.
 
 Existing `/public/**` files (complete list):
 
 ```
+public/apple-touch-icon.png
 public/background.jpg
 public/data/barangays-lowres.geojson
 public/icon-192.png
+public/icon-512.png
 public/icon.svg
-public/logo.jpg
 public/manifest.json
+public/offline.html
 public/sw.js
 public/tubigwatch.png
 ```
 
-Service worker `public/sw.js` caches the shell and the last successful dashboard response. The offline view shows cached data with a prominent last-updated time and an offline banner. No fake spinners.
+Service worker `public/sw.js` (Pass 7, cache `tubigwatch-v2`) precaches `/manifest.json`, `/icon.svg` and `/offline.html`, calls `self.skipWaiting()` on install, deletes stale caches and calls `self.clients.claim()` on activate, and never caches `/admin`, `/api/admin`, `/api/cron`, `/api/push` or non-GET requests. Navigations use network-first, then a cached page, then `/offline.html`; notification clicks accept only same-origin relative paths that start with `/` and not `//` or a backslash after the leading slash, and focus a matching client window before opening a new one (F-67c5d58fe7 closed). `public/offline.html` is a self-contained, zero-gradient fallback with a Retry form and Maynilad `1626` / Manila Water `1627` hotlines. Brand icons: `public/icon-512.png` (512×512) and `public/apple-touch-icon.png` (180×180) are white droplets on a solid `#0284c7` background; `public/logo.jpg` was deleted as dead weight.
 
 Brand logo (Pass 4.1, trimmed and scaled up in Pass 4.1.1): `public/tubigwatch.png` is a transparent 1777×372 PNG (ratio ≈4.78:1). Pass 4.1.1 cropped the old 2048×512 asset to its ink bounding box (1761×356 at x=139, y=79) plus an 8px margin on each side. `src/components/dashboard.tsx` renders it as the only child of the single `<h1>` through `next/image` (`width={1777}`, `height={372}`, `alt="TubigWatch"`, `priority`, `sizes="(min-width: 640px) 340px, 250px"`, `className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"`). Rendered size is 229.3×48.0 at the Mobile Safari viewport and 336.0×70.0 on Desktop Chrome. At 320px the card inner width is 206px, so the logo steps down to 191×40 (`h-10`) and never clamps or overflows. The PNG has transparency and sits on a `bg-white` card, so no `mix-blend-multiply` is used. There is no `sr-only` copy, so screen readers announce `TubigWatch` once from the `alt` text and every `heading[name="TubigWatch"]` assertion still holds. The intrinsic dimensions keep CLS at 0.
 
@@ -245,7 +248,7 @@ Every row below was read in the source, not assumed. Where the code differs from
 |---|---|---|
 | Pinned areas | `src/components/outage-card.tsx` (`useOutageFavorites`), `src/components/dashboard.tsx`, `src/lib/utils/push-sync.ts` | Pin and unpin on a city heading and on each barangay tag. Favorites live in `localStorage` under `tubigwatch_favorites_v2` and are read through `useSyncExternalStore`, so two tabs stay in step. A `Pinned` pill filters the list, and a pin is also a sort key: nearest city, then pinned city, then a city with a pinned barangay, then alphabetical. `syncPushSubscription()` re-posts the stored favorites to `/api/push/subscribe` after a pin changes. Pins are saved areas, but there is still no separate "My Areas" page: the pinned state shows as a filled pin, a ring on the card and the `Pinned` filter. Since Pass 4 a compact strip above the controls (pass `role="status"`, `src/lib/utils/pinned-summary.ts`) says in plain words whether the pins are all clear or how many active or scheduled outages touch them, and its one button toggles the `Pinned` filter. The strip renders nothing when the resident has pinned nothing. |
 | Relative countdown | `src/components/live-countdown.tsx`, used by `outage-card.tsx` | A client component that ticks every second and prints `Starts in hh:mm:ss` on a scheduled outage and `Restores in hh:mm:ss` on an active one. It returns `null` until the first tick (so server and client agree) and also `null` once the target time has passed. |
-| Share and copy | `src/components/outage-card.tsx` | A share button builds a plain-text advisory and calls `navigator.share` with a title, the text and the site origin. Without the Web Share API it writes the same text to the clipboard with `navigator.clipboard.writeText` and shows an alert. A cancelled share sheet is caught and logged, not treated as an error. A second button copies a shorter one-line summary. |
+| Share and copy | `src/components/outage-card.tsx` | A share button builds a plain-text advisory and calls `navigator.share` with a title, the text and the site origin. Without the Web Share API it writes the same text to the clipboard with `navigator.clipboard.writeText` and shows inline `Copied` feedback in an `aria-live="polite"` region (no `window.alert`). A cancelled share sheet is caught and logged, not treated as an error. A second button copies a shorter one-line summary. Since Pass 7 a `Remind` button downloads a one-hour-alarm `.ics` when the advisory has a valid start/end window, and the dashboard ends with an official advisories and hotlines bar. |
 | Free-text search | `src/components/dashboard.tsx`, `src/lib/utils/search-match.ts` | Since Pass 4 `matchesDashboardSearch()` folds both sides (NFD plus a combining-mark strip, then lower case) and expands each side through `canonicalCityLabels()`, so `Paranaque` finds `Parañaque`, `Las Pinas` finds `Las Piñas`, `Montalban` finds `Rodriguez, Rizal` and `Binganonan` finds `Binangonan, Rizal`. The fields are the `reason`, every barangay `city` and every barangay `name`; matching stays case-insensitive substring, now also diacritic-insensitive. It keeps unrelated query parameters and writes the URL with `replaceState`. |
 | `/cities` directory | `src/app/cities/cities-directory.tsx`, `src/lib/utils/city-directory.ts` | Alphabetical by display label (`localeCompare` with `sensitivity: 'base'`) before any client filter, so the default order is stable. The search box folds diacritics (`NFD` plus a combining-mark strip) before an `includes` test, so `paranaque` finds `Parañaque`. Four filter pills: All, Active, Scheduled, Quiet. Each row shows its active and scheduled counts or `Quiet`, and its newest advisory date, or `No dated advisory`. |
 | Feed freshness | `src/app/(home)/page.tsx`, `src/lib/utils/snapshot-freshness.ts`, `src/components/source-health-banner.tsx`, `src/components/dashboard.tsx` | One compact header line, `Source: Maynilad and Manila Water · Updated: <time>`. Since Pass 4 the page passes the stored snapshot time (`snapshotAt`) down, and `formatSnapshotStamp()` prints that time in Asia/Manila plus a relative cue (`12m ago`, `2h ago`). The absolute time is deterministic so it renders on the server; the relative cue waits for `useSyncExternalStore` to report a mounted client, so there is no hydration mismatch. A missing timestamp becomes `Snapshot time unavailable`, or `Demo snapshot` in fixtures mode: the wall clock is never presented as a snapshot time. A stale or unavailable page adds a `Source unavailable:` line with the joined source errors. The `role="status"` banner adds the per-source sentence and the last confirmed time in Asia/Manila, and renders nothing when both feeds are `ok`. |
@@ -404,6 +407,13 @@ Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.
 - **Parsing and normalization:** `normalizeOutages` uses a `Map`; Maynilad caps response bodies at 2 MB and `parseHtmlTable` caps HTML input at 512 KB.
 - **Freshness and honesty:** `getCachedGeminiOutages` returns `fetchedAt: null` and a server `referenceNowMs` when no usable snapshot exists; per-source staleness (`status: 'ok'` with `lastSuccessAt` older than 36 h) is shown by `SourceHealthBanner` against that reference time; `Dashboard` shows an explicit unavailable state instead of `All clear!` when sources errored with no outages.
 - **CI:** workflows pin third-party action SHAs, set `permissions: contents: read`, add concurrency and job timeouts, and use pinned local `tsx` (`npx --no-install tsx`).
+
+### D.10 Pass 7 PWA, truth and accessibility
+
+- **PWA assets:** `public/manifest.json` lists `/icon-192.png` (192, `any`), `/icon-512.png` (512, `any` and `maskable`); `src/app/layout.tsx` declares SVG, 192px and Apple touch icons. `public/logo.jpg` is removed. `public/offline.html` holds the Retry form and both hotlines.
+- **Service worker:** cache `tubigwatch-v2`; `SHELL_ASSETS` includes `/offline.html`; bypass list covers `/admin`, `/api/admin`, `/api/cron` and `/api/push`; `safeNotificationPath()` rejects external URLs, protocol-relative URLs, `javascript:` and backslash tricks before `notificationclick` focuses a matching client or calls `openWindow`.
+- **Data truth:** `/map` live branch derives freshness and errors from `getCachedGeminiOutages()` and formats `fetchedAt` (`Snapshot time unavailable` when null), with no AI Extraction copy. `/cities` shows a `role="status"` notice for store errors or per-source staleness (via `staleSourceKeys`) and the real `Updated:` time. `MapClient` separates no-outages, filtered-empty and unavailable messages.
+- **Resident utilities and a11y:** `src/lib/utils/calendar-ics.ts` builds an RFC 5545 event with escaped text, safe filename slug, `TRIGGER:-PT1H` and null for invalid windows; outage cards offer Remind, inline Copied feedback and 44px action controls; the dashboard adds official Facebook/hotline links and reduced-motion scrolling; `InstallPrompt`, `AdminPage` labels, `not-found.tsx`, error boundaries and loading skeletons are polished. `sanitizeFavoritesForPush()` caps/trims/dedupes favorites before `/api/push/subscribe`.
 
 ---
 

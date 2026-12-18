@@ -72,22 +72,30 @@ test('city pin button is focusable and has a visible focus ring', async ({ page 
 test('map popup view details button has visible text', async ({ page }) => {
   await page.goto('/map?source=fixtures');
 
-  // Barangay boundaries replace the old city pins, so the popup is reached by clicking the map
-  // rather than a marker icon.
-  const map = page.locator('.leaflet-container');
-  await expect(map).toBeVisible();
-  // Attached, not visible: some rendered paths are degenerate (d="M0 0") and never visible.
-  await page.waitForSelector('.leaflet-interactive', { state: 'attached' });
+  // Click a deterministic city pin instead of the map centre: the centre can land on a gap
+  // between polygons, which made this spec flaky on Mobile Safari.
+  const pin = page.locator('.custom-city-pin').first();
+  await expect(pin).toBeVisible();
+  await pin.scrollIntoViewIfNeeded();
+  await pin.click();
 
-  // The map starts below the fold, and a raw mouse click would land off-screen.
-  await map.scrollIntoViewIfNeeded();
-  await map.click();
-
-  const viewDetailsLink = page.getByRole('link', { name: 'View Details' });
+  const viewDetailsLink = page.getByRole('link', { name: /View details/i });
   await expect(viewDetailsLink).toBeVisible();
+  await expect(viewDetailsLink).toContainText(/View details/i);
 
   const color = await viewDetailsLink.evaluate((el) => window.getComputedStyle(el).color);
   expect(color).toBe('rgb(255, 255, 255)');
+});
+
+test('unknown route renders the custom TubigWatch 404 page', async ({ page }) => {
+  const response = await page.goto('/this-route-does-not-exist-404');
+  expect(response?.status()).toBe(404);
+
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'TubigWatch' })).toBeVisible();
+  const homeLink = page.getByRole('link', { name: 'Back to Dashboard' });
+  await expect(homeLink).toBeVisible();
+  await expect(homeLink).toHaveAttribute('href', '/');
 });
 
 test('no horizontal overflow on mobile', async ({ page }) => {

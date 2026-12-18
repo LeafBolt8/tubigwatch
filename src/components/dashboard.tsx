@@ -4,7 +4,7 @@ import type { Outage } from '@/lib/schemas/outage';
 import type { SourceHealthMap } from '@/lib/schemas/source-health';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Info, Map as MapIcon, MapPin, Pin, Search, X } from 'lucide-react';
+import { ExternalLink, Info, Map as MapIcon, MapPin, Pin, Search, X } from 'lucide-react';
 
 import EnablePush from '@/components/enable-push';
 import OutageCard, { useOutageFavorites } from '@/components/outage-card';
@@ -180,7 +180,8 @@ export default function Dashboard({
       const timer = setTimeout(() => {
         const el = document.getElementById(`city-${encodeURIComponent(cityParam)}`);
         if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
         }
       }, 300);
       return () => clearTimeout(timer);
@@ -692,6 +693,61 @@ export default function Dashboard({
           ))}
         </ul>
       )}
+
+      <section
+        aria-labelledby="official-advisories-heading"
+        className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8"
+      >
+        <h2 id="official-advisories-heading" className="text-2xl font-extrabold text-slate-900">
+          Official advisories &amp; hotlines
+        </h2>
+        <p className="mt-2 max-w-3xl text-base leading-relaxed text-zinc-600">
+          Breaking plant emergencies sometimes appear first on official social channels. Check the
+          concessionaire directly, especially when a source has 0 active outages here.
+        </p>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <a
+              href="https://www.facebook.com/MayniladWater"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg text-base font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+            >
+              Maynilad on Facebook
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <p className="mt-1 text-base text-zinc-700">
+              Hotline:{' '}
+              <a
+                href="tel:1626"
+                className="inline-flex min-h-11 items-center font-bold text-zinc-900 underline underline-offset-2 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              >
+                1626
+              </a>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <a
+              href="https://www.facebook.com/manilawater"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg text-base font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+            >
+              Manila Water on Facebook
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <p className="mt-1 text-base text-zinc-700">
+              Hotline:{' '}
+              <a
+                href="tel:1627"
+                className="inline-flex min-h-11 items-center font-bold text-zinc-900 underline underline-offset-2 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              >
+                1627
+              </a>
+            </p>
+          </div>
+        </div>
+      </section>
     </>
   );
 }

@@ -47,26 +47,26 @@ export default function InstallPrompt() {
   if (!showPrompt) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 bg-white p-4 rounded-xl shadow-lg border border-slate-200 flex items-center justify-between z-50">
-      <div>
+    <div className="fixed bottom-4 left-4 right-4 z-50 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg sm:flex-row sm:items-center sm:justify-between md:left-auto md:right-4 md:w-96">
+      <div className="min-w-0">
         <p className="font-semibold text-zinc-900 text-base">Install TubigWatch</p>
         <p className="text-sm text-zinc-600">Add to home screen for offline access.</p>
       </div>
-      <div className="flex gap-2 items-center">
+      <div className="flex shrink-0 items-center justify-end gap-2">
         <button
           type="button"
           onClick={handleInstall}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors flex items-center gap-1.5"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
-          <Download className="w-4 h-4" /> Install
+          <Download className="h-4 w-4" aria-hidden="true" /> Install
         </button>
         <button
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss install prompt"
-          className="text-zinc-500 hover:text-zinc-900 p-1"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
-          <X className="w-5 h-5" />
+          <X className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
     </div>

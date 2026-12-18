@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useSyncExternalStore } from 'react';
-import { Copy, Pin, Share2 } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import { CalendarPlus, Copy, Pin, Share2 } from 'lucide-react';
 
 import LiveCountdown from '@/components/live-countdown';
 import type { Outage } from '@/lib/schemas/outage';
 import type { OutageStatus } from '@/lib/schemas/outage-status';
 import { cleanBarangayName } from '@/lib/utils/barangay-name';
 import { barangaySlug } from '@/lib/utils/barangay-slug';
+import { buildOutageIcs } from '@/lib/utils/calendar-ics';
 import { computeStatus } from '@/lib/utils/outage-status';
 
 type OutageCardProps = {
@@ -182,6 +183,8 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
   const sourceParam = searchParams.get('source');
   const { isFavorited, toggleFavorite, outageHasFavorite } = useOutageFavorites();
   const status = computeStatus(outage, now);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const canRemind = buildOutageIcs(outage, { now: outage.startsAt }) !== null;
 
   const badge = displayBadgeValue(status);
   const statusClass = badgeClasses(status);
@@ -220,6 +223,15 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
     .filter((t) => t !== 'unknown time')
     .join(' – ');
 
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+  };
+
   const handleShare = async () => {
     const text = `⚠️ WATER ADVISORY: ${outage.reason}\n\n📍 ${citiesLine}\n🗓️ From: ${localTime(outage.startsAt ?? null)}\n🗓️ To: ${localTime(outage.endsAt ?? null)}\n\nAffected Areas:\n${allBarangays.map((b) => `- Brgy. ${b}`).join('\n')}\n\nCheck details at TubigWatch:`;
 
@@ -236,9 +248,23 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
       }
     } else {
       // Desktop browsers without the Web Share API fall back to the copy behaviour.
-      navigator.clipboard.writeText(`${text}\n${window.location.origin}`);
-      alert('Sharing is not supported on this browser. Copied to clipboard instead!');
+      await copyToClipboard(`${text}\n${window.location.origin}`);
     }
+  };
+
+  const handleRemind = () => {
+    const calendar = buildOutageIcs(outage);
+    if (!calendar) return;
+
+    const blob = new Blob([calendar.ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = calendar.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -290,7 +316,7 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
               return (
                 <span
                   key={b}
-                  className="inline-flex items-center gap-1.5 bg-zinc-100 text-zinc-700 text-lg md:text-xl font-medium px-4 py-2 rounded-lg"
+                  className="inline-flex max-w-full flex-wrap items-center gap-1.5 bg-zinc-100 text-zinc-700 text-lg md:text-xl font-medium px-4 py-2 rounded-lg"
                 >
                   {tagCity ? (
                     <Link
@@ -313,9 +339,9 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
                       e.stopPropagation();
                       toggleFavorite('barangay', key);
                     }}
-                    className="rounded-lg text-zinc-400 hover:text-blue-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                   >
-                    <Pin className={`w-4 h-4 ${pinned ? 'fill-blue-600 text-blue-600' : ''}`} />
+                    <Pin className={`h-4 w-4 ${pinned ? 'fill-blue-600 text-blue-600' : ''}`} aria-hidden="true" />
                   </button>
                 </span>
               );
@@ -336,26 +362,42 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
             new Date(outage.endsAt).getTime() > now.getTime() && (
               <LiveCountdown targetDate={outage.endsAt} prefix="Restores in" />
             )}
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            <span
+              role="status"
+              aria-live="polite"
+              className="text-sm font-semibold text-emerald-700"
+            >
+              {copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : ''}
+            </span>
+            {canRemind && (
+              <button
+                type="button"
+                aria-label="Add outage reminder to calendar"
+                onClick={handleRemind}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold text-zinc-600 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              >
+                <CalendarPlus className="h-5 w-5" aria-hidden="true" /> Remind
+              </button>
+            )}
             <button
               type="button"
               aria-label="Copy outage details"
               onClick={() => {
                 const text = `${outage.reason} - ${citiesLine}\nFrom: ${localTime(outage.startsAt ?? null)}\nTo: ${localTime(outage.endsAt ?? null)}\nAffected: ${allBarangays.join(', ')}`;
-                navigator.clipboard.writeText(text);
-                alert('Copied to clipboard!');
+                void copyToClipboard(text);
               }}
-              className="rounded-lg text-zinc-500 hover:text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
             >
-              <Copy className="w-5 h-5" />
+              <Copy className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button"
               aria-label="Share outage details"
-              onClick={handleShare}
-              className="rounded-lg text-zinc-500 hover:text-blue-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+              onClick={() => void handleShare()}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
             >
-              <Share2 className="w-5 h-5" />
+              <Share2 className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
