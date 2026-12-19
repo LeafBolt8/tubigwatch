@@ -8,17 +8,23 @@
  * waits for the challenge to leave the page, and reads the page through that window. It is the
  * free alternative to paying for a proxy or a CAPTCHA service.
  *
- * Two safety rules:
+ * Safety rules:
  *   - `--dry-run` never writes to Redis and never sends a push.
  *   - A failed fetch never overwrites the stored snapshot: `mergeSingleSourceSync` returns
  *     `shouldWrite: false`, so a blocked run leaves the last good snapshot in place.
+ *
+ * The browser uses an isolated profile at `%LOCALAPPDATA%\TubigWatch\maynilad-profile` (or
+ * `MAYNILAD_BROWSER_PROFILE_DIR`) so the Cloudflare clearance carries over between scheduled runs.
+ * Pass `--ephemeral` (or set `MAYNILAD_BROWSER_EPHEMERAL=1`) to use a throwaway window instead.
  *
  * Usage:
  *   npm run sync:maynilad -- --dry-run
  *   npm run sync:maynilad
  *   npm run sync:maynilad -- --max-pages=2 --timeout-ms=120000
+ *   npm run sync:maynilad -- --ephemeral --dry-run
  */
 
+import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 import { Redis } from '@upstash/redis';
@@ -27,7 +33,10 @@ import { mergeSingleSourceSync } from '../src/lib/ingestion/merge-snapshot';
 import type { PreviousSnapshot, SourceInput } from '../src/lib/ingestion/merge-snapshot';
 import { fetchMayniladOutages } from '../src/lib/ingestion/maynilad';
 import type { MayniladBrowserFactory, MayniladBrowserSession, MayniladFetchResult } from '../src/lib/ingestion/maynilad';
-import { createPlaywrightMayniladSession } from '../src/lib/ingestion/maynilad-browser';
+import {
+  createPlaywrightMayniladSession,
+  resolveMayniladProfileDir,
+} from '../src/lib/ingestion/maynilad-browser';
 import { notifyNewOutages } from '../src/lib/push/notify';
 import type { Outage } from '../src/lib/schemas/outage';
 
@@ -36,10 +45,11 @@ const DEFAULT_CHALLENGE_TIMEOUT_MS = 90_000;
 /** Time allowed for the scrape itself, after the challenge has been cleared. */
 const SCRAPE_BUDGET_MS = 300_000;
 const USAGE =
-  'Usage: npm run sync:maynilad -- [--dry-run] [--max-pages=N] [--timeout-ms=N]';
+  'Usage: npm run sync:maynilad -- [--dry-run] [--ephemeral] [--max-pages=N] [--timeout-ms=N]';
 
 type CliOptions = {
   dryRun: boolean;
+  ephemeral: boolean;
   maxPages?: number;
   challengeTimeoutMs: number;
 };
@@ -53,11 +63,19 @@ function readPositiveInt(raw: string, flag: string): number {
 }
 
 export function parseArgs(argv: string[]): CliOptions {
-  const options: CliOptions = { dryRun: false, challengeTimeoutMs: DEFAULT_CHALLENGE_TIMEOUT_MS };
+  const options: CliOptions = {
+    dryRun: false,
+    ephemeral: false,
+    challengeTimeoutMs: DEFAULT_CHALLENGE_TIMEOUT_MS,
+  };
 
   for (const arg of argv) {
     if (arg === '--dry-run') {
       options.dryRun = true;
+      continue;
+    }
+    if (arg === '--ephemeral') {
+      options.ephemeral = true;
       continue;
     }
     if (arg.startsWith('--max-pages=')) {
@@ -150,12 +168,22 @@ async function main(): Promise<void> {
     console.warn('Dry run: Redis and Web Push are not touched.');
   }
 
+  const profileDir = options.ephemeral
+    ? null
+    : resolveMayniladProfileDir(process.env, process.platform, homedir());
+  if (profileDir === null) {
+    console.warn('Browser profile: ephemeral window (nothing is saved).');
+  } else {
+    console.warn(`Browser profile: persistent at ${profileDir}.`);
+  }
+
   // The window opens now and the transport reuses it, so the visible challenge is the one that
   // the fetch has to pass. A missing Edge/Chrome install falls back to Playwright's Chromium.
   const sessionPromise = createPlaywrightMayniladSession(undefined, {
     headless: false,
     challengeTimeoutMs: options.challengeTimeoutMs,
     channel: 'msedge',
+    profileDir,
   });
   // Marked handled here; the factory below reports the failure through the fetch result.
   sessionPromise.catch(() => undefined);

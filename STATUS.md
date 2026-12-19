@@ -30,6 +30,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 9A | none | Read-only Maynilad recon: Service Advisories DOM tables vs empty `/wp-json/interruptions/*` endpoints | COMPLETE |
 | 9B | none | Switch Maynilad primary ingestion to Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) with legacy endpoint fallback | COMPLETE |
 | 9C | none | Fix stale cache hiding synced Maynilad outages on `/` and make `/api/outages` serve the cached Redis snapshot by default | COMPLETE |
+| 10 | none | Isolated persistent browser profile for scheduled Maynilad syncs + pinned local `tsx` | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -37,6 +38,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-19 | 10 | COMPLETE | Scheduled Maynilad syncs now reuse an isolated persistent browser profile outside the repo. `resolveMayniladProfileDir(env, platform, homeDir)` in `src/lib/ingestion/maynilad-browser.ts` respects `MAYNILAD_BROWSER_PROFILE_DIR`, defaults to `%LOCALAPPDATA%\TubigWatch\maynilad-profile` on Windows (`~/.cache/tubigwatch/maynilad-profile` elsewhere), and returns `null` when `MAYNILAD_BROWSER_EPHEMERAL=1`. `createPlaywrightMayniladSession` uses `chromium.launchPersistentContext` with the existing channel/viewport/anti-detection options, reuses the first existing page, closes the persistent context on teardown, and falls back to an ephemeral `launch()` with one warning if the profile is locked or in use. `scripts/sync-maynilad.ts` adds `--ephemeral` and logs the active profile mode; `package.json` `sync:maynilad` now calls the pinned local `tsx` (no `npx --yes`). New `tests/unit/maynilad-browser-profile.test.ts`: RED 6 failed | 1 passed (7) → GREEN 7/7; targeted browser/push suites 21/21. Live dry-run twice with offline Redis overrides: Run 1 5s, Run 2 4s, both 19 outages, 6 cities, 31 barangays, freshness fresh, 0 source errors, 0 lock errors; profile at `%LOCALAPPDATA%\TubigWatch\maynilad-profile` (15 entries), zero profile files in repo. Gates: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (402 Vitest in 48 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed; first run had one Mobile Safari provider-filter flake that passed alone and in the full re-run). Ports 3000–3005 `http=000`; no Redis write. |
 | 2026-12-19 | 9C | COMPLETE | Diagnosed why the synced Maynilad rows were missing on `/`. Local `.env.local` Redis held the fresh snapshot `2026-12-19T07:01:40.599Z` with 22 rows (16 Maynilad + 6 Manila Water); `OutageSchema` + `normalizeOutages()` kept all 22 rows locally with zero drops. Root cause: stale Next.js Data Cache. `getCachedGeminiSnapshot` was wrapped in `unstable_cache` with `revalidate: 3600` (`src/lib/cache/outages.ts:145`), so live `/` rendered `Updated: 2026-12-19T06:01:53.045Z` and `/api/outages?source=gemini` returned only the 6 pre-sync Manila Water rows. Also `GET /api/outages` defaulted to a live Maynilad scrape (`/wp-json/interruptions/*` 403 + missing Playwright binary) and leaked `/home/sbx_user1051/...` paths in `sourceErrors`. Fix: removed `unstable_cache` from the Redis snapshot read (fresh Redis read each request), default `/api/outages` and `?source=gemini` both serve `getCachedGeminiOutages()` with `Cache-Control: no-store`, and `sourceErrors` redacts Windows/Unix filesystem paths to `[redacted-path]`. New tests in `cached-outages.test.ts` (+1 fresh snapshot on next call) and `outages-api.test.ts` (+3 cached default, gemini alias, path sanitization): RED 4 failed | 11 passed (15) → GREEN 15/15. Gates: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (395 Vitest in 47 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed). Local production check on `127.0.0.1:3005`: default `/api/outages` returned 22 outages (16 Maynilad + 6 Manila Water), `freshness: fresh`, `cache-control: no-store`; `/` showed `Updated: 2026-12-19T07:01:40.599Z` and Maynilad cities; ports 3000–3005 `http=000`; no Redis write; zero `.tmp-*` files. |
 | 2026-12-19 | 9B | COMPLETE | Maynilad primary ingestion switched to the live Service Advisories page (`/corporate/customers/service-advisories/`) DOM tables. `parseServiceAdvisoriesHtml()` classifies each `table.maynilad-table` by its Elementor tab panel `aria-labelledby` title, reads only **Scheduled Interruptions** and **Emergency Interruptions** (columns City, Barangay, From, Time, Reason required), counts and ignores **Septic Tank Cleaning Schedules**, includes rows hidden by Load More (`<tr style="display: none;">`), converts `M/D/YYYY` dates and time ranges (including `Ongoing to …` and the live `12/18/202` year typo), deduplicates rows, and sets `source.url` to the advisories page. Legacy `/wp-json/interruptions/{emergency,scheduled,rotational}` runs only when the page fetch fails or has zero recognizable interruption tables; both failing still yields `freshness: unavailable` with endpoint errors. Each table block is extracted before `parseHtmlTable` (512 KB cap kept); the 2 MB response cap applies to the page HTML. New `tests/unit/maynilad-advisories-page.test.ts` (10 tests), RED 7 failed | 3 passed (10) → GREEN 10/10 targeted. Live `sync:maynilad -- --dry-run` with offline Redis overrides parsed **16 outages (13 scheduled, 3 emergency) from 17 rows across 6 cities** (Manila, Quezon City, Imus City, Caloocan City, Paranaque City, Bacoor City), 1 Septic table ignored, 0 source errors, `Freshness: fresh`, no Redis write. Gates green: typecheck 0, lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations), test 0 (391 Vitest in 47 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed); ports 3000–3005 all `http=000`; zero `.tmp-*` files. |
 | 2026-12-18 | 8 | COMPLETE | Final release polish and sign-off; app is **Release-Ready**. Added unique metadata (title, description, canonical, Open Graph, Twitter) to `/`, `/map` and `/privacy`; `buildSitemapEntries()` uses real snapshot timestamps for static routes and latest outage timestamps for city/barangay routes, omits `lastModified` instead of fabricating `new Date()` when missing, and emits no deprecated `changeFrequency`/`priority`. Replaced the OG gradient with a flat `#f8fafc` card, solid `#0284c7` accent bar, droplet SVG and `TubigWatch` lockup; all five OG routes declare Node runtime and the barangay card keeps its cold/offline fallback. CSP adds `object-src 'none'` and removes deprecated `X-XSS-Protection`. `public/background.jpg` compressed 1,839,502 bytes (2752×1536) → 87,226 bytes (1600×893, quality 75) with a temp `System.Drawing` script removed afterward. JSON-LD intentionally omitted because it would need `dangerouslySetInnerHTML` (zero-script-injection invariant); metadata uses Next.js `Metadata` exports. RED 5 files failed / 7 failed | 3 passed → GREEN 22/22 targeted. Gates green: typecheck 0, lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations), test 0 (381 Vitest in 46 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed). Live 3005 checks passed (11 routes 200, custom 404, CSP/header checks, sitemap no changefreq/priority); ports 3000–3005 all `http=000`; zero `.tmp-*` files. |
@@ -72,6 +74,8 @@ Status after Pass 2: the silent wipeout is fixed in the merge layer, and Maynila
 Status after Pass 9B (2026-12-19): Maynilad's live outages are read from the Service Advisories page DOM tables (`/corporate/customers/service-advisories/`): Scheduled and Emergency Interruptions only, Septic Tank Cleaning excluded. The old `/wp-json/interruptions/*` routes still answer 200 JSON with `data-max="0"` empty states (or 403 to a plain scripted fetch) and are kept only as a fallback when the page fetch fails or has no recognizable interruption table. Both failing still reports `unavailable` with errors.
 
 Status after Pass 9C (2026-12-19): the missing Maynilad rows were not a schema, normalization or UI filter bug; all 22 synced Redis rows (16 Maynilad + 6 Manila Water) survive the local read path. They were hidden by a one-hour Next.js Data Cache entry (`unstable_cache`, `revalidate: 3600`) and by `/api/outages` defaulting to a live scrape. The Redis snapshot is now read fresh on every request (no `unstable_cache`), `/api/outages` defaults to the cached snapshot with `Cache-Control: no-store`, and public `sourceErrors` redact filesystem paths.
+
+Status after Pass 10 (2026-12-19): `npm run sync:maynilad` now reuses an isolated persistent Edge/Chromium profile outside the repo (`%LOCALAPPDATA%\TubigWatch\maynilad-profile`, or `MAYNILAD_BROWSER_PROFILE_DIR`) so the Cloudflare clearance carries over between scheduled runs. `--ephemeral` or `MAYNILAD_BROWSER_EPHEMERAL=1` forces a throwaway window. A locked or in-use profile logs one warning and falls back to an ephemeral window. The script now calls the pinned local `tsx` instead of `npx --yes`.
 
 ## 4. Pass 0-Adopt verification evidence (verbatim)
 
@@ -882,6 +886,36 @@ ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
 .tmp-* files in the repo: 0
 ```
 
+## 7.18 Pass 10 verification evidence (verbatim)
+
+```
+RED   Test Files 1 failed (1), Tests 6 failed | 1 passed (7), EXIT=1
+GREEN Test Files 3 passed (3), Tests 21 passed (21), EXIT=0 (profile 7, browser 9, push-notify 5)
+
+live dry-run 1 (offline Redis overrides, headed Edge, profile created):
+  Browser profile: persistent at C:\Users\leafb\AppData\Local\TubigWatch\maynilad-profile.
+  Maynilad fetch: 19 outage(s), 6 city/cities, 31 barangay(s).
+  Freshness: fresh. Source errors: none.
+  RUN1_EXIT=0 RUN1_SECONDS=5; PROFILE_ENTRIES=15
+
+live dry-run 2 (same profile reused):
+  Browser profile: persistent at C:\Users\leafb\AppData\Local\TubigWatch\maynilad-profile.
+  Maynilad fetch: 19 outage(s), 6 city/cities, 31 barangay(s).
+  Freshness: fresh. Source errors: none.
+  RUN2_EXIT=0 RUN2_SECONDS=4; PROFILE_ENTRIES_AFTER=15; lock errors: 0
+
+profile files inside repo: 0
+
+typecheck=0
+lint=0       0 errors, 0 warnings; antislop: no violations in 97 file(s)
+test=0       Test Files 48 passed (48), Tests 402 passed (402); node --test: 35 pass, 0 fail
+build=0      Generating static pages (15/15), 19 routes
+e2e=0        80 passed, 2 skipped, 0 failed (first run 1 Mobile Safari flake passed alone and on full re-run)
+
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
 ## 8. Backlog
 
 Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
@@ -896,4 +930,4 @@ Closed and removed from this list in Pass 8: `src/lib/seo/sitemap.ts` no longer 
 
 ## 9. Next action
 
-The app is **Release-Ready** at the Pass 9C checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B and Pass 9C, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear.
+The app is **Release-Ready** at the Pass 10 checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B, Pass 9C and Pass 10, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear. Pass 10 makes the scheduled Maynilad syncs reuse an isolated persistent browser profile outside the repo; check the `TubigWatch-Maynilad-Sync` run log shows `Browser profile: persistent at ...` with no lock warning.

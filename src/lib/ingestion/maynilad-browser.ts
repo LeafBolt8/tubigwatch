@@ -21,6 +21,10 @@
  * the JSON body itself to render, which is the only signal that this path was cleared.
  */
 
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { posix, resolve, win32 } from 'node:path';
+
 import type { BrowserContext, Page } from 'playwright';
 
 import type { MayniladBrowserSession } from './maynilad';
@@ -58,7 +62,54 @@ export type MayniladBrowserSessionOptions = {
   challengeTimeoutMs?: number;
   /** A system browser to prefer over Playwright's bundled build. Falls back when absent. */
   channel?: MayniladBrowserChannel;
+  /**
+   * Profile directory for a persistent context. `null` forces an ephemeral browser. `undefined`
+   * resolves from the environment through `resolveMayniladProfileDir`.
+   */
+  profileDir?: string | null;
 };
+
+const PROFILE_DIR_NAME = 'maynilad-profile';
+
+/**
+ * Resolves the isolated browser profile directory, or `null` for an ephemeral window. The default
+ * lives outside the repo, under the OS user data area, so no profile files are ever committed and
+ * the operator's own Edge/Chrome profile is never touched.
+ */
+export function resolveMayniladProfileDir(
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = homedir(),
+): string | null {
+  if (env.MAYNILAD_BROWSER_EPHEMERAL === '1') return null;
+
+  const override = (env.MAYNILAD_BROWSER_PROFILE_DIR ?? '').trim();
+  if (override !== '') return resolve(override);
+
+  if (platform === 'win32') {
+    const localAppData = (env.LOCALAPPDATA ?? '').trim();
+    if (localAppData !== '') {
+      return win32.join(localAppData, 'TubigWatch', PROFILE_DIR_NAME);
+    }
+    return win32.join(homeDir, '.cache', 'tubigwatch', PROFILE_DIR_NAME);
+  }
+
+  return posix.join(homeDir, '.cache', 'tubigwatch', PROFILE_DIR_NAME);
+}
+
+function buildContextOptions(): {
+  userAgent: string;
+  viewport: { width: number; height: number };
+  locale: string;
+  timezoneId: string;
+} {
+  return {
+    userAgent: DESKTOP_UA,
+    viewport: VIEWPORT,
+    locale: 'en-PH',
+    timezoneId: 'Asia/Manila',
+  };
+}
 
 export type HeadedLaunchOptions = {
   headless: false;
@@ -218,9 +269,71 @@ async function launchBrowser(
 }
 
 /**
+ * True when Playwright refused a persistent context because the profile is already in use, so the
+ * caller can fall back to an ephemeral window and the scheduled run still finishes.
+ */
+function isProfileLockError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /ProcessSingleton|SingletonLock|singleton|already (open|running|in use)|in use|locked/i.test(
+    message,
+  );
+}
+
+/**
+ * Tries the saved profile first. A lock or missing channel returns `null` so the caller can launch an
+ * ephemeral browser. Exactly one warning is logged when the fallback happens.
+ */
+async function tryLaunchPersistent(
+  launcher: ChromiumLauncher,
+  profileDir: string,
+  options: MayniladBrowserSessionOptions,
+): Promise<BrowserContext | null> {
+  mkdirSync(profileDir, { recursive: true });
+  const headless = options.headless ?? true;
+  const contextOptions = buildContextOptions();
+  const lockedWarning =
+    'Maynilad browser profile is locked or in use; using an ephemeral browser window instead.';
+
+  if (headless) {
+    try {
+      return await launcher.launchPersistentContext(profileDir, {
+        headless: true,
+        ...contextOptions,
+      });
+    } catch (error) {
+      console.warn(
+        isProfileLockError(error)
+          ? lockedWarning
+          : 'Persistent Maynilad browser could not start; using an ephemeral browser window instead.',
+      );
+      return null;
+    }
+  }
+
+  for (const channel of headedChannels(options.channel)) {
+    try {
+      return await launcher.launchPersistentContext(profileDir, {
+        ...buildHeadedLaunchOptions(channel),
+        ...contextOptions,
+      });
+    } catch (error) {
+      if (isProfileLockError(error)) {
+        console.warn(lockedWarning);
+        return null;
+      }
+      console.warn(`Browser channel ${channel} is not installed; trying the next option.`);
+    }
+  }
+
+  console.warn('Persistent Maynilad browser could not start; using an ephemeral browser window instead.');
+  return null;
+}
+
+/**
  * Opens one Chromium page on Maynilad's origin and hands back a session whose `fetchJsonText` runs
- * the request inside that page. The context, page and browser are closed by `close()`, which is safe
- * to call twice and is also called when opening fails.
+ * the request inside that page. A saved profile directory is reused when available so the
+ * Cloudflare clearance from an earlier run carries over. The context, page and browser are closed
+ * by `close()`, which is safe to call twice and is also called when opening fails.
  */
 export async function createPlaywrightMayniladSession(
   signal?: AbortSignal,
@@ -229,29 +342,39 @@ export async function createPlaywrightMayniladSession(
   const headless = opts.headless ?? true;
   const challengeTimeoutMs =
     opts.challengeTimeoutMs ?? (headless ? CHALLENGE_TIMEOUT_MS : HEADED_CHALLENGE_TIMEOUT_MS);
-  const { chromium } = await import('playwright');
-  const browser = await launchBrowser(chromium, opts);
+  const profileDir =
+    opts.profileDir !== undefined
+      ? opts.profileDir
+      : resolveMayniladProfileDir(process.env, process.platform, homedir());
 
   let closed = false;
   let contextRef: BrowserContext | null = null;
+  let browserRef: Awaited<ReturnType<ChromiumLauncher['launch']>> | null = null;
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
     const context = contextRef;
+    const browser = browserRef;
     contextRef = null;
+    browserRef = null;
     if (context) await context.close().catch(() => undefined);
-    await browser.close().catch(() => undefined);
+    if (browser) await browser.close().catch(() => undefined);
   };
 
   try {
-    const context = await browser.newContext({
-      userAgent: DESKTOP_UA,
-      viewport: VIEWPORT,
-      locale: 'en-PH',
-      timezoneId: 'Asia/Manila',
-    });
-    contextRef = context;
-    const page = await context.newPage();
+    const { chromium } = await import('playwright');
+    let context: BrowserContext;
+    const persistent = profileDir === null ? null : await tryLaunchPersistent(chromium, profileDir, opts);
+    if (persistent !== null) {
+      context = persistent;
+      contextRef = context;
+    } else {
+      const browser = await launchBrowser(chromium, opts);
+      browserRef = browser;
+      context = await browser.newContext(buildContextOptions());
+      contextRef = context;
+    }
+    const page = context.pages()[0] ?? (await context.newPage());
 
     /** The body of the first protected route, read during startup, so the first fetch is free. */
     let cachedEmergencyBody: string | null = null;
