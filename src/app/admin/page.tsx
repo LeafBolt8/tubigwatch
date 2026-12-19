@@ -3,6 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
 export default function AdminPage() {
   const router = useRouter();
   const [password, setPassword] = useState('');
@@ -59,7 +62,9 @@ export default function AdminPage() {
   }
 
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-7xl px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
       <div className="bg-white/95 rounded-2xl shadow-sm border border-slate-200 p-6 mb-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
           <div>

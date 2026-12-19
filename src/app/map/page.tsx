@@ -10,6 +10,8 @@ import { formatSnapshotStamp } from '@/lib/utils/snapshot-freshness';
 import Link from 'next/link';
 import { Map as MapIcon } from 'lucide-react';
 import MapClient from '@/components/map-client';
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
 
 const DEV = process.env.NODE_ENV !== 'production';
 
@@ -127,11 +129,13 @@ export default async function MapPage(props: { searchParams: Promise<Record<stri
       : `Source: Maynilad and Manila Water · Updated: ${updatedLabel}`;
 
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-[90rem] px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-relaxed">
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8 mb-8">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight text-blue-700">Outage Map</h1>
+            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900">Outage Map</h1>
             <p className="mt-2 text-xl text-zinc-600 leading-relaxed">Metro Manila water outages by city</p>
           </div>
           <div className="flex items-center gap-4">

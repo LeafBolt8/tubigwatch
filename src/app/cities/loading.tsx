@@ -1,6 +1,11 @@
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
 export default function CitiesLoading() {
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-5xl px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
       <div className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
         <div className="h-8 w-40 animate-pulse motion-reduce:animate-none rounded bg-slate-200" />
         <div className="mt-4 h-4 w-full max-w-xl animate-pulse motion-reduce:animate-none rounded bg-slate-100" />

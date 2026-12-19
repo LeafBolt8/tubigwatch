@@ -9,7 +9,6 @@ import { ExternalLink, Info, Map as MapIcon, MapPin, Pin, Search, X } from 'luci
 import EnablePush from '@/components/enable-push';
 import OutageCard, { useOutageFavorites } from '@/components/outage-card';
 import SourceHealthBanner from '@/components/source-health-banner';
-import Image from 'next/image';
 import Link from 'next/link';
 import { getClosestCity } from '@/lib/utils/geo';
 import { cleanBarangayName } from '@/lib/utils/barangay-name';
@@ -415,22 +414,9 @@ export default function Dashboard({
       )}
 
       <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8 mb-8 flex flex-col gap-6">
-        <header className="flex flex-col justify-between gap-6 border-b border-slate-200 pb-6 xl:flex-row xl:items-start">
-          {/* LEFT SIDE: Branding and Metadata */}
-          <div className="flex flex-col">
-            <h1 className="m-0">
-              <Image
-                src="/tubigwatch.png"
-                alt="TubigWatch"
-                width={1777}
-                height={372}
-                priority
-                sizes="(min-width: 640px) 340px, 250px"
-                className="h-10 w-auto object-contain min-[360px]:h-12 sm:h-16 md:h-[70px]"
-              />
-            </h1>
-            <p className="mt-2 text-xl text-zinc-600">Metro Manila water service advisories</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-500">
+        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 lg:flex-row lg:items-center">
+          {/* Source metadata */}
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-500">
               <span>
                 {sourceLabel ?? (
                   <>
@@ -446,10 +432,9 @@ export default function Dashboard({
                   </>
                 )}
               </span>
-            </div>
           </div>
 
-          {/* RIGHT SIDE: Actions and Status */}
+          {/* Actions and Status */}
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -485,7 +470,7 @@ export default function Dashboard({
               Browse all cities
             </Link>
           </div>
-        </header>
+        </div>
 
         {mayniladError && (
           <div className="bg-red-50 border border-red-200 text-red-800 p-4 rounded-md">

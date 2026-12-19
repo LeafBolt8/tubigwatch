@@ -1,12 +1,12 @@
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
 export default function Loading() {
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-7xl px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
-      <div className="bg-white/95 rounded-2xl shadow-sm border border-slate-200 p-6 mb-8">
-        <header className="mb-8 border-b border-slate-200 pb-6">
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-blue-700">TubigWatch</h1>
-          <p className="mt-1 text-xl text-zinc-600">Metro Manila water service advisories</p>
-        </header>
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
 
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
         <p role="status" className="mb-6 text-zinc-700">
           Loading water service advisories…
         </p>

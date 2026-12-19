@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
 const PRIVACY_TITLE = 'Privacy Policy | TubigWatch';
 const PRIVACY_DESCRIPTION =
   'Learn how TubigWatch uses geolocation, push notification subscriptions and public water advisory sources, and why it does not track you.';
@@ -25,9 +28,11 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-3xl px-4 py-8 md:px-8 text-zinc-900">
-      <div className="bg-white/95 rounded-2xl shadow-sm border border-slate-200 p-8 md:p-12">
-        <h1 className="text-4xl font-extrabold mb-6">Privacy Policy</h1>
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
+        <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 mb-6">Privacy Policy</h1>
         <div className="space-y-4 text-lg text-zinc-700 leading-relaxed">
           <p>
             TubigWatch is an open-source civic utility. We do not sell your data, show ads,

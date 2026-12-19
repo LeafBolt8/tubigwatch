@@ -19,6 +19,7 @@ const { cacheResult, historyResult, searchParamsRef } = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => searchParamsRef.current,
+  usePathname: () => '/cities',
 }));
 
 vi.mock('next/dynamic', () => ({

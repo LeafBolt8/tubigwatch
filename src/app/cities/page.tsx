@@ -12,6 +12,9 @@ import { formatSnapshotStamp } from '@/lib/utils/snapshot-freshness';
 import { canonicalCityName, citySlug } from '@/lib/utils/city-name';
 import { CITY_COORDS } from '@/lib/utils/geo';
 
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
 import CitiesDirectory, { type CityDirectoryRow } from './cities-directory';
 
 // The directory is derived from the Redis snapshot and the archive, both of which change without a
@@ -95,7 +98,9 @@ export default async function CitiesPage({ searchParams }: CitiesPageProps) {
   const backHref = isFixtures ? '/?source=fixtures' : '/';
 
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-5xl px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
       <Link
         href={backHref}
         className="inline-flex items-center gap-2 rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 mb-6"

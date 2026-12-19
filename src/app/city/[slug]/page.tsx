@@ -8,6 +8,8 @@ import { ArrowLeft, MapPin } from 'lucide-react';
 import EnablePush from '@/components/enable-push';
 import OutageCard from '@/components/outage-card';
 import OutageTrendChart from '@/components/outage-trend-chart';
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
 import { outageFixtures } from '@/lib/ingestion/__fixtures__/outages';
 import { OutageSchema, type Outage } from '@/lib/schemas/outage';
@@ -229,7 +231,9 @@ export default async function CityPage(props: CityPageProps) {
   const backHref = isFixtures ? '/?source=fixtures' : '/';
 
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-5xl px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
       <Link
         href={backHref}
         className="inline-flex items-center gap-2 rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 mb-6"

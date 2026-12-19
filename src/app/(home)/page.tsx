@@ -10,6 +10,8 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 
 import Dashboard from '@/components/dashboard';
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
 
 const HOME_TITLE = 'Metro Manila Water Outage Tracker | TubigWatch';
 const HOME_DESCRIPTION =
@@ -167,7 +169,9 @@ export default async function HomePage(props: { searchParams: Promise<Record<str
   const sourceLabel = isFixtures ? 'Source: Maynilad + Manila Water · Data mode: fixtures (not live)' : undefined;
 
   return (
-    <main className="mx-4 my-8 md:mx-auto max-w-[90rem] px-4 py-8 md:px-8 text-zinc-900 text-[16px] leading-[1.6]">
+    <main className={PAGE_CONTAINER}>
+      <SiteHeader />
+
       {freshness !== 'fresh' && (
         <p className="mb-6 rounded border border-slate-300 bg-white px-4 py-3 text-zinc-900">
           Source unavailable: {freshnessNote(freshness, sourceErrors)}

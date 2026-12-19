@@ -1,0 +1,168 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+const { pathnameRef } = vi.hoisted(() => ({ pathnameRef: { current: '/' } }));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => pathnameRef.current,
+}));
+
+vi.mock('next/link', async () => {
+  const React = await import('react');
+  return {
+    default: ({
+      href,
+      children,
+      ...rest
+    }: {
+      href: string;
+      children?: React.ReactNode;
+      [key: string]: unknown;
+    }) => React.createElement('a', { href, ...rest }, children),
+  };
+});
+
+vi.mock('next/image', async () => {
+  const React = await import('react');
+  return {
+    default: (props: Record<string, unknown>) => React.createElement('img', props),
+  };
+});
+
+import SiteHeader from '@/components/site-header';
+import { PAGE_CONTAINER } from '@/components/site-shell';
+
+const ROUTES = [
+  '/',
+  '/map',
+  '/cities',
+  '/city/makati',
+  '/barangay/kalusugan-quezon-city',
+  '/privacy',
+  '/admin',
+] as const;
+
+function render(pathname: string): string {
+  pathnameRef.current = pathname;
+  return renderToStaticMarkup(createElement(SiteHeader));
+}
+
+function anchorTags(html: string): Array<string> {
+  return html.match(/<a\b[^>]*>/g) ?? [];
+}
+
+function navAnchors(html: string): Array<string> {
+  return anchorTags(html).filter((tag) => tag.includes('data-nav-item='));
+}
+
+function navLabel(tag: string): string {
+  const match = tag.match(/data-nav-item="([^"]+)"/);
+  if (!match) throw new Error(`nav anchor without label: ${tag}`);
+  return match[1]!;
+}
+
+function isCurrent(tag: string): boolean {
+  return tag.includes('aria-current="page"');
+}
+
+describe('shared SiteHeader', () => {
+  it('renders the same brand lockup on every route', () => {
+    const baseline = render('/');
+    const brand = baseline.match(/<img\b[^>]*alt="TubigWatch"[^>]*>/)?.[0];
+    expect(brand).toBeDefined();
+    expect(brand).toContain('tubigwatch.png');
+    expect(brand).toContain('width="1777"');
+    expect(brand).toContain('height="372"');
+    expect(brand).toContain('h-10');
+    expect(brand).toContain('md:h-[70px]');
+
+    for (const route of ROUTES) {
+      const html = render(route);
+      const routeBrand = html.match(/<img\b[^>]*alt="TubigWatch"[^>]*>/)?.[0];
+      expect(routeBrand).toBe(brand);
+      expect(html).toContain('Metro Manila water service advisories');
+      expect(html).toContain('data-site-header');
+    }
+  });
+
+  it('keeps the brand as the single h1 on home and not on subpages', () => {
+    expect(render('/')).toMatch(/<h1[^>]*>[\s\S]*tubigwatch\.png[\s\S]*<\/h1>/);
+    for (const route of ['/map', '/cities', '/city/makati', '/barangay/kalusugan-quezon-city', '/privacy', '/admin']) {
+      expect(render(route)).not.toContain('<h1');
+    }
+  });
+
+  it('renders the same nav items in the same order with active state per route', () => {
+    for (const route of ROUTES) {
+      const anchors = navAnchors(render(route));
+      expect(anchors.map(navLabel)).toEqual(['Dashboard', 'Map', 'Cities']);
+      expect(anchors.map((tag) => tag.match(/href="([^"]+)"/)?.[1])).toEqual(['/', '/map', '/cities']);
+    }
+
+    const currentLabels = (route: string) =>
+      navAnchors(render(route)).filter(isCurrent).map(navLabel);
+
+    expect(currentLabels('/')).toEqual(['Dashboard']);
+    expect(currentLabels('/map')).toEqual(['Map']);
+    expect(currentLabels('/cities')).toEqual(['Cities']);
+    expect(currentLabels('/city/makati')).toEqual(['Cities']);
+    expect(currentLabels('/barangay/kalusugan-quezon-city')).toEqual(['Cities']);
+    expect(currentLabels('/privacy')).toEqual([]);
+    expect(currentLabels('/admin')).toEqual([]);
+  });
+
+  it('gives every nav link at least a 44px touch target', () => {
+    for (const tag of navAnchors(render('/'))) {
+      expect(tag).toContain('min-h-11');
+      expect(tag).toContain('min-w-11');
+    }
+  });
+});
+
+describe('shared page shell across routes', () => {
+  const ROUTE_FILES = [
+    'src/app/(home)/page.tsx',
+    'src/app/(home)/loading.tsx',
+    'src/app/map/page.tsx',
+    'src/app/map/loading.tsx',
+    'src/app/cities/page.tsx',
+    'src/app/cities/loading.tsx',
+    'src/app/city/[slug]/page.tsx',
+    'src/app/barangay/[slug]/page.tsx',
+    'src/app/privacy/page.tsx',
+    'src/app/admin/page.tsx',
+  ];
+
+  it('uses the shared container width everywhere', () => {
+    expect(PAGE_CONTAINER).toContain('max-w-[90rem]');
+    expect(PAGE_CONTAINER).toContain('mx-4');
+    expect(PAGE_CONTAINER).toContain('md:mx-auto');
+    expect(PAGE_CONTAINER).toContain('px-4');
+    expect(PAGE_CONTAINER).toContain('md:px-8');
+  });
+
+  it('renders the shared SiteHeader inside the shared container on every route', () => {
+    for (const file of ROUTE_FILES) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(source, file).toContain("import SiteHeader from '@/components/site-header'");
+      expect(source, file).toContain("import { PAGE_CONTAINER } from '@/components/site-shell'");
+      expect(source, file).toMatch(/<main className=\{PAGE_CONTAINER\}/);
+      expect(source, file).toContain('<SiteHeader');
+      expect(source, file).not.toMatch(/max-w-(?:3xl|5xl|7xl)/);
+    }
+  });
+
+  it('keeps the dashboard actions but removes its duplicate brand header', () => {
+    const dashboard = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/dashboard.tsx'),
+      'utf8',
+    );
+    expect(dashboard).not.toContain('tubigwatch.png');
+    expect(dashboard).toContain('View Map');
+    expect(dashboard).toContain('Browse all cities');
+  });
+});
