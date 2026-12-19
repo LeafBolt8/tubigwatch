@@ -156,13 +156,41 @@ describe('shared page shell across routes', () => {
     }
   });
 
-  it('keeps the dashboard actions but removes its duplicate brand header', () => {
+  it('keeps the dashboard toolbar actions but removes the duplicate nav links and brand header', () => {
     const dashboard = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/dashboard.tsx'),
       'utf8',
     );
     expect(dashboard).not.toContain('tubigwatch.png');
-    expect(dashboard).toContain('View Map');
-    expect(dashboard).toContain('Browse all cities');
+    expect(dashboard).toContain('Near Me');
+    expect(dashboard).toContain('<EnablePush');
+    expect(dashboard).not.toContain('View Map');
+    expect(dashboard).not.toContain('Browse all cities');
+  });
+
+  it('removes duplicate top-level navigation buttons from subpages while keeping hierarchy and recovery links', () => {
+    const noBackPages = [
+      'src/app/map/page.tsx',
+      'src/app/cities/page.tsx',
+      'src/app/privacy/page.tsx',
+      'src/app/admin/page.tsx',
+      'src/app/city/[slug]/page.tsx',
+      'src/app/barangay/[slug]/page.tsx',
+    ];
+    for (const file of noBackPages) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(source, file).not.toContain('Back to Dashboard');
+      expect(source, file).not.toContain('Browse all cities');
+    }
+
+    for (const file of ['src/app/city/[slug]/page.tsx', 'src/app/barangay/[slug]/page.tsx']) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(source, file).toContain('View on Map');
+    }
+
+    for (const file of ['src/app/not-found.tsx', 'src/app/error.tsx', 'src/app/global-error.tsx']) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+      expect(source, file).toContain('Back to Dashboard');
+    }
   });
 });

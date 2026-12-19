@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 
 import { getHistoricalOutages } from '@/lib/cache/history';
 import { getCachedGeminiOutages } from '@/lib/cache/outages';
@@ -95,18 +94,9 @@ export default async function CitiesPage({ searchParams }: CitiesPageProps) {
     rows.push({ ...entry, href: `/city/${citySlug(canonical)}${fixturesParam}` });
   }
 
-  const backHref = isFixtures ? '/?source=fixtures' : '/';
-
   return (
     <main className={PAGE_CONTAINER}>
       <SiteHeader />
-
-      <Link
-        href={backHref}
-        className="inline-flex items-center gap-2 rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 mb-6"
-      >
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Dashboard
-      </Link>
 
       <header className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
         <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
@@ -154,12 +144,6 @@ export default async function CitiesPage({ searchParams }: CitiesPageProps) {
           <p className="text-zinc-700 text-lg leading-relaxed">
             No city history available right now.
           </p>
-          <Link
-            href={backHref}
-            className="mt-4 inline-block rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-          >
-            Back to Dashboard
-          </Link>
         </div>
       ) : (
         <CitiesDirectory entries={rows} />

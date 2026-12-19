@@ -20,24 +20,21 @@ test('fixtures mode renders the outage summary and at least one card', async ({ 
   // The opposite regression: future advisories swallowed entirely would drop this badge.
   await expect(page.locator('span', { hasText: /^SCHEDULED$/ }).first()).toBeVisible();
 
-  // Entering the map must not silently swap fixtures for the live dataset.
-  const viewMapLink = page.getByRole('link', { name: 'View Map' });
-  // Wait for the link to rehydrate to its real href before clicking; without this the click
-  // can land before React has wired the handler and the browser navigates back to the dashboard.
-  await expect(viewMapLink).toHaveAttribute('href', '/map?source=fixtures');
+  // The shared header Map tab replaces the old dashboard button and must reach /map.
+  const mapTab = page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Map', exact: true });
+  await expect(mapTab).toHaveAttribute('href', '/map');
   // scrollIntoViewIfNeeded + trial proves the element is stable and clickable; force dispatches
   // the click even if the hit-test drifts while the header rehydrates (the Mobile Safari failure
   // was a lost click, not a wrong href). The URL predicate waits for commit, not full paint.
-  await viewMapLink.scrollIntoViewIfNeeded();
-  await viewMapLink.click({ trial: true });
+  await mapTab.scrollIntoViewIfNeeded();
+  await mapTab.click({ trial: true });
   await Promise.all([
-    page.waitForURL(
-      (url) => url.pathname === '/map' && url.search === '?source=fixtures',
-      { waitUntil: 'commit' },
-    ),
-    viewMapLink.click({ force: true }),
+    page.waitForURL((url) => url.pathname === '/map', { waitUntil: 'commit' }),
+    mapTab.click({ force: true }),
   ]);
-  await expect(page).toHaveURL(/\/map\?source=fixtures$/);
+  await expect(page).toHaveURL(/\/map$/);
 });
 
 test('city pin button is focusable and has a visible focus ring', async ({ page }) => {
@@ -373,9 +370,12 @@ test('map centers on city coordinates when hand-off is present', async ({ page }
 
   await expect(mapContainer).toHaveAttribute('data-zoom', '13');
 
-  // The back link must not silently drop fixtures mode.
-  await page.getByRole('link', { name: 'Back to Dashboard' }).click();
-  await expect(page).toHaveURL(/\/\?source=fixtures$/);
+  // The shared header Dashboard tab returns to the dashboard.
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Dashboard', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('barangay page and map hand-off resolve the right city', async ({ page }) => {

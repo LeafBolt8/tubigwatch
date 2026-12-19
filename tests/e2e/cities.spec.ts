@@ -128,28 +128,33 @@ test('search and filter combine, and links keep ?source=fixtures', async ({ page
   await expect(page.getByRole('link', { name: /caloocan/i })).toBeVisible();
 });
 
-test('dashboard exposes Browse all cities and preserves fixtures mode', async ({ page }) => {
+test('header Cities tab navigates from the dashboard to the city directory', async ({ page }) => {
   await page.goto('/?source=fixtures');
 
-  const browseLink = page.getByRole('link', { name: 'Browse all cities' });
-  await expect(browseLink).toBeVisible();
-  await expect(browseLink).toHaveAttribute('href', '/cities?source=fixtures');
+  const citiesTab = page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Cities', exact: true });
+  await expect(citiesTab).toBeVisible();
+  await expect(citiesTab).toHaveAttribute('href', '/cities');
 
   // A click that lands before hydration is silently lost on WebKit, so retry the click until the
   // history entry appears. The URL predicate is the assertion; the loop only removes the timing race.
-  await browseLink.scrollIntoViewIfNeeded();
+  await citiesTab.scrollIntoViewIfNeeded();
   await expect(async () => {
-    await browseLink.click();
+    await citiesTab.click();
     // Wait for the history entry, not the load event: under two-worker contention the RSC
     // navigation commits while subresources still keep `load` pending, which timed this test out.
-    await page.waitForURL(
-      (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
-      { waitUntil: 'commit', timeout: 2_000 },
-    );
+    await page.waitForURL((url) => url.pathname === '/cities', {
+      waitUntil: 'commit',
+      timeout: 2_000,
+    });
   }).toPass({ timeout: 15_000 });
 
   expect(new URL(page.url()).pathname).toBe('/cities');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i);
+  // Live /cities waits for the Redis read (an offline override retries), so allow it to settle.
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i, {
+    timeout: 20_000,
+  });
 });
 
 test('/cities splits a compound city label into one row per city', async ({ page }) => {

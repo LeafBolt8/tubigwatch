@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 
 import OutageCard from '@/components/outage-card';
 import SiteHeader from '@/components/site-header';
@@ -112,7 +112,6 @@ export default async function BarangayPage(props: BarangayPageProps) {
 
   const fixturesQuery = isFixtures ? '&source=fixtures' : '';
   const mapHref = `/map?barangay=${encodeURIComponent(slug)}${fixturesQuery}`;
-  const backHref = isFixtures ? '/?source=fixtures' : '/';
 
   const summary =
     sourceErrors.length > 0 && entries.length === 0
@@ -126,13 +125,6 @@ export default async function BarangayPage(props: BarangayPageProps) {
   return (
     <main className={PAGE_CONTAINER}>
       <SiteHeader />
-
-      <Link
-        href={backHref}
-        className="inline-flex items-center gap-2 rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 mb-6"
-      >
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Dashboard
-      </Link>
 
       <header className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">

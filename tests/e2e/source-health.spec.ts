@@ -111,22 +111,32 @@ test('dashboard, cities, and map navigate cleanly with no console errors', async
 
   // The server HTML is interactive only after hydration, and WebKit drops a click that lands
   // before it. Retry the click until the URL reflects the navigation, as cities.spec.ts does.
-  const browseLink = page.getByRole('link', { name: 'Browse all cities' });
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  const citiesTab = nav.getByRole('link', { name: 'Cities', exact: true });
   await expect(async () => {
-    await browseLink.click();
-    await page.waitForURL(
-      (url) => url.pathname === '/cities' && url.search === '?source=fixtures',
-      { waitUntil: 'commit', timeout: 2_000 },
-    );
+    await citiesTab.click();
+    await page.waitForURL((url) => url.pathname === '/cities', {
+      waitUntil: 'commit',
+      timeout: 2_000,
+    });
   }).toPass({ timeout: 15_000 });
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i);
+  // Live /cities waits for the Redis read (an offline override retries), so allow it to settle.
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/cities/i, {
+    timeout: 20_000,
+  });
 
-  await page.getByRole('link', { name: 'Back to Dashboard' }).click();
-  await page.waitForURL(
-    (url) => url.pathname === '/' && url.search === '?source=fixtures',
-    { waitUntil: 'commit' },
-  );
-  await expect(page.getByRole('article').first()).toBeVisible();
+  const dashboardTab = nav.getByRole('link', { name: 'Dashboard', exact: true });
+  await expect(async () => {
+    await dashboardTab.click();
+    await page.waitForURL((url) => url.pathname === '/', {
+      waitUntil: 'commit',
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'TubigWatch' })).toBeVisible();
+  // Wait for the dashboard body to settle before the next full navigation, or WebKit cancels
+  // the pending client transition to `/` with "interrupted by another navigation".
+  await expect(page.getByLabel('Search advisories')).toBeVisible({ timeout: 20_000 });
 
   await page.goto('/map?source=fixtures');
   await expect(page.locator('.leaflet-container')).toBeVisible();

@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import SiteHeader from '@/components/site-header';
 import { PAGE_CONTAINER } from '@/components/site-shell';
@@ -61,12 +60,6 @@ export default function PrivacyPage() {
             .
           </p>
         </div>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 mt-8 px-5 py-2.5 bg-zinc-900 text-white rounded-xl text-sm font-medium hover:bg-zinc-800 transition-colors shadow-sm"
-        >
-          <span aria-hidden="true">&larr;</span> Back to Dashboard
-        </Link>
       </div>
     </main>
   );

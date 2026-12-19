@@ -1,13 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 
 import SiteHeader from '@/components/site-header';
 import { PAGE_CONTAINER } from '@/components/site-shell';
 
 export default function AdminPage() {
-  const router = useRouter();
   const [password, setPassword] = useState('');
   const [jsonData, setJsonData] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'ok' | 'error'>('idle');
@@ -75,13 +73,6 @@ export default function AdminPage() {
               Inject manual outage rows when the live sources can&apos;t be reached.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => router.push('/')}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-lg text-sm font-medium hover:bg-zinc-800 transition-colors"
-          >
-            Back to Dashboard
-          </button>
         </div>
 
         {status === 'ok' && (

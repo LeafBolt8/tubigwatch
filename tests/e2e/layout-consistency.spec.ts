@@ -13,7 +13,8 @@ type Geometry = {
 };
 
 async function measure(page: Page): Promise<Geometry> {
-  const header = page.locator('[data-site-header]');
+  // Next keeps a hidden streamed template in the DOM during the swap; measure only the visible one.
+  const header = page.locator('[data-site-header]:visible');
   await expect(header).toBeVisible();
   const brand = header.locator('[data-site-brand-link]');
   await expect(brand).toBeVisible();
@@ -37,7 +38,7 @@ async function measure(page: Page): Promise<Geometry> {
 }
 
 async function assertHeader(page: Page, baseline: Geometry, activeLabel: string | null) {
-  const header = page.locator('[data-site-header]');
+  const header = page.locator('[data-site-header]:visible');
   const navLinks = header.getByRole('navigation', { name: 'Primary' }).getByRole('link');
   await expect(navLinks).toHaveCount(NAV_LABELS.length);
 
@@ -82,7 +83,7 @@ test('header and container geometry match the dashboard across every tab', async
   for (const route of ROUTES) {
     await page.goto(route.path);
     if (route.waitFor) await expect(page.locator(route.waitFor)).toBeVisible();
-    await expect(page.locator('[data-site-header]')).toBeVisible();
+    await expect(page.locator('[data-site-header]:visible')).toBeVisible();
     await assertHeader(page, baseline, route.active);
   }
 });

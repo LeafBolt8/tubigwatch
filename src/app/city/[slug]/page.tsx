@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { cache } from 'react';
 import { Redis } from '@upstash/redis';
-import { ArrowLeft, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 
 import EnablePush from '@/components/enable-push';
 import OutageCard from '@/components/outage-card';
@@ -228,18 +228,10 @@ export default async function CityPage(props: CityPageProps) {
 
   const fixturesParam = isFixtures ? '&source=fixtures' : '';
   const mapHref = `/map?city=${encodeURIComponent(cityName)}${fixturesParam}`;
-  const backHref = isFixtures ? '/?source=fixtures' : '/';
 
   return (
     <main className={PAGE_CONTAINER}>
       <SiteHeader />
-
-      <Link
-        href={backHref}
-        className="inline-flex items-center gap-2 rounded-lg text-blue-600 font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 mb-6"
-      >
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Dashboard
-      </Link>
 
       <header className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8 mb-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
