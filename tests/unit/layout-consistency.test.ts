@@ -77,8 +77,8 @@ describe('shared SiteHeader', () => {
     expect(brand).toContain('tubigwatch.png');
     expect(brand).toContain('width="1777"');
     expect(brand).toContain('height="372"');
-    expect(brand).toContain('h-10');
-    expect(brand).toContain('md:h-[70px]');
+    expect(brand).toContain('md:h-10');
+    expect(brand).not.toContain('md:h-[70px]');
 
     for (const route of ROUTES) {
       const html = render(route);
@@ -121,6 +121,31 @@ describe('shared SiteHeader', () => {
       expect(tag).toContain('min-w-11');
     }
   });
+
+  it('renders one decorative icon inside each primary nav tab and keeps the accessible label', () => {
+    const html = render('/');
+    for (const label of ['Dashboard', 'Map', 'Cities']) {
+      const inner = html.match(
+        new RegExp(`<a\\b[^>]*data-nav-item="${label}"[^>]*>([\\s\\S]*?)<\\/a>`),
+      )?.[1];
+      expect(inner, label).toBeDefined();
+      const svgs = inner!.match(/<svg\b[^>]*>/g) ?? [];
+      expect(svgs, label).toHaveLength(1);
+      expect(svgs[0], label).toContain('aria-hidden="true"');
+      // Only the label text remains, so the link's accessible name is exactly the tab label.
+      const text = inner!.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').trim();
+      expect(text).toBe(label);
+    }
+  });
+
+  it('uses compact header padding and a tighter gap under the header', () => {
+    const html = render('/');
+    expect(html).toContain('py-2.5');
+    expect(html).toContain('md:py-3');
+    expect(html).toContain('mb-3');
+    expect(html).toContain('md:mb-4');
+    expect(html).not.toContain('md:p-8 shadow-xl');
+  });
 });
 
 describe('shared page shell across routes', () => {
@@ -143,6 +168,12 @@ describe('shared page shell across routes', () => {
     expect(PAGE_CONTAINER).toContain('md:mx-auto');
     expect(PAGE_CONTAINER).toContain('px-4');
     expect(PAGE_CONTAINER).toContain('md:px-8');
+    // Compact top spacing above the header (y ~16-20px), comfortable bottom padding kept.
+    expect(PAGE_CONTAINER).toContain('pt-4');
+    expect(PAGE_CONTAINER).toContain('md:pt-5');
+    expect(PAGE_CONTAINER).toContain('pb-8');
+    expect(PAGE_CONTAINER).not.toContain('py-8');
+    expect(PAGE_CONTAINER).not.toContain('my-8');
   });
 
   it('renders the shared SiteHeader inside the shared container on every route', () => {

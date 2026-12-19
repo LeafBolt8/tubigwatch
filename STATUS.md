@@ -38,6 +38,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-19 | 13 | COMPLETE | Compact shared header and tab icons. `PAGE_CONTAINER` top padding cut from `my-8 py-8` (64px) to `pt-4 md:pt-5` with `pb-8 md:pb-10` kept; `SiteHeader` cut from `p-6 md:p-8` + nested `pb-6` to `px-4 py-2.5 md:px-5 md:py-3` with `mb-3 md:mb-4`, brand lockup scaled to `h-8 sm:h-9 md:h-10` (32–40px tall), subtitle `text-xs leading-tight sm:text-sm`, header row laid out in one horizontal row from `sm:` up. Nav tabs gain one Lucide outline icon each (`LayoutGrid` Dashboard, `Map` Map, `Building2` Cities), `h-4 w-4 shrink-0`, `strokeWidth={1.75}`, `aria-hidden="true"`, `gap-1.5`, with `min-h-11 min-w-11` and `aria-current="page"` kept. Dashboard controls card tightened modestly (`p-5 md:p-6`, `mb-6`, `gap-4`, `pb-4`, `mt-4`) with no logic change. Unit RED 4 failed | 6 passed (10) → GREEN 10/10; E2E `brand-logo.spec.ts` size thresholds updated to the compact logo (10/10 targeted); full e2e 84 passed, 2 skipped, 0 failed. Live 3005: desktop (1280×900) header `32,20 1216x85.5` bottom 105.5, brand 189.6×40, 1 icon per tab, first outage card top 501, no overflow; mobile (390×844) header `32,16 326x131` bottom 147, brand 151.7×32, no overflow. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (412 Vitest in 49 files + 35 node tests), build 0, e2e 0. Ports 3000–3005 `http=000`. |
 | 2026-12-19 | 12 | COMPLETE | Removed redundant navigation controls duplicated by `SiteHeader`. Removed: dashboard `View Map`, `Browse all cities` (toolbar) and the `Browse all cities` empty-state link; `/map`, `/cities`, `/city/[slug]`, `/barangay/[slug]` top `Back to Dashboard` links; `/cities` empty-state `Back to Dashboard`; `/privacy` bottom `Back to Dashboard`; `/admin` `Back to Dashboard`. Kept: dashboard `Near Me` + `EnablePush`, city/barangay `View on Map`, hierarchical context, and recovery buttons on `not-found`, `error`, `global-error`. `(home)/loading.tsx` had no button skeleton to change. New unit assertions in `tests/unit/layout-consistency.test.ts`: RED 2 failed | 6 passed (8) → GREEN 8/8 (targeted 21/21). Updated E2E selectors in `smoke.spec.ts`, `cities.spec.ts`, `source-health.spec.ts` to click `SiteHeader` tabs; live `/cities` waits ~8.6s on the offline Redis retry, so heading waits use 20s. `layout-consistency.spec.ts` measured the visible header (`[data-site-header]:visible`) to ignore Next's hidden streamed template. Live 3005: `/`, `/map`, `/cities`, `/privacy` HTTP 200, none of `View Map` / `Browse all cities` / `Back to Dashboard` in body, nav Dashboard/Map/Cities, header `32,64 1216x197` on all four. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (410 Vitest in 49 files + 35 node tests), build 0, e2e 0 (82 passed, 2 skipped, 0 failed). Ports 3000–3005 `http=000`. |
 | 2026-12-19 | 11 | COMPLETE | Unified layout across all routes. New shared `src/components/site-header.tsx` (`SiteHeader`, client, `usePathname`) renders the same brand lockup, subtitle, and Primary nav tabs (Dashboard, Map, Cities) with `aria-current="page"` (Cities active on `/city/*` and `/barangay/*`) and 44px touch targets (`min-h-11 min-w-11`); brand is the single `h1` only on `/`. New `src/components/site-shell.ts` exports `PAGE_CONTAINER` (`mx-4 my-8 md:mx-auto max-w-[90rem] px-4 py-8 md:px-8`). Dashboard brand header removed (actions Near Me, EnablePush, View Map, Browse all cities and source line kept in its card); `/map`, `/cities`, `/city/[slug]`, `/barangay/[slug]`, `/privacy`, `/admin`, and all three `loading.tsx` now render `<SiteHeader />` inside `PAGE_CONTAINER`; `/map` h1 and `/privacy` h1 aligned to `text-4xl md:text-5xl font-extrabold tracking-tight text-slate-900`. New `tests/unit/layout-consistency.test.ts` (7 tests) and `tests/e2e/layout-consistency.spec.ts` (Desktop Chrome + Mobile Safari): RED missing module → GREEN 7/7 unit, 2/2 e2e after making the home `h1` a flex box (7.6px baseline gap removed). Live 3005 check: all six routes HTTP 200 with identical header `x=32 y=64 1216x197` (1280px viewport), brand height 70px, no horizontal overflow. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (409 Vitest in 49 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (82 passed, 2 skipped, 0 failed). Ports 3000–3005 `http=000`; zero `.tmp-*` files. |
 | 2026-12-19 | 10 | COMPLETE | Scheduled Maynilad syncs now reuse an isolated persistent browser profile outside the repo. `resolveMayniladProfileDir(env, platform, homeDir)` in `src/lib/ingestion/maynilad-browser.ts` respects `MAYNILAD_BROWSER_PROFILE_DIR`, defaults to `%LOCALAPPDATA%\TubigWatch\maynilad-profile` on Windows (`~/.cache/tubigwatch/maynilad-profile` elsewhere), and returns `null` when `MAYNILAD_BROWSER_EPHEMERAL=1`. `createPlaywrightMayniladSession` uses `chromium.launchPersistentContext` with the existing channel/viewport/anti-detection options, reuses the first existing page, closes the persistent context on teardown, and falls back to an ephemeral `launch()` with one warning if the profile is locked or in use. `scripts/sync-maynilad.ts` adds `--ephemeral` and logs the active profile mode; `package.json` `sync:maynilad` now calls the pinned local `tsx` (no `npx --yes`). New `tests/unit/maynilad-browser-profile.test.ts`: RED 6 failed | 1 passed (7) → GREEN 7/7; targeted browser/push suites 21/21. Live dry-run twice with offline Redis overrides: Run 1 5s, Run 2 4s, both 19 outages, 6 cities, 31 barangays, freshness fresh, 0 source errors, 0 lock errors; profile at `%LOCALAPPDATA%\TubigWatch\maynilad-profile` (15 entries), zero profile files in repo. Gates: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (402 Vitest in 48 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed; first run had one Mobile Safari provider-filter flake that passed alone and in the full re-run). Ports 3000–3005 `http=000`; no Redis write. |
@@ -82,6 +83,8 @@ Status after Pass 10 (2026-12-19): `npm run sync:maynilad` now reuses an isolate
 Status after Pass 11 (2026-12-19): every route now shares one header and one container. `SiteHeader` (`src/components/site-header.tsx`) renders the brand lockup, subtitle, and Dashboard/Map/Cities nav tabs with active state, and `PAGE_CONTAINER` (`src/components/site-shell.ts`) sets `max-w-[90rem]` on `/`, `/map`, `/cities`, `/city/[slug]`, `/barangay/[slug]`, `/privacy`, `/admin`, and the loading skeletons. Header geometry is identical across tabs on desktop and mobile.
 
 Status after Pass 12 (2026-12-19): redundant navigation buttons are removed because the shared `SiteHeader` tabs already cover Dashboard, Map, and Cities. The dashboard toolbar keeps `Near Me` and `Enable Notifications`; city and barangay pages keep their contextual `View on Map` hand-off; `not-found`, `error`, and `global-error` keep their recovery links.
+
+Status after Pass 13 (2026-12-19): the shared header is compact. `SiteHeader` is about 85.5px tall at `y=20` on desktop (was 197px at `y=64`), the brand is 40px tall (32px on mobile), and each nav tab carries one decorative Lucide icon (`LayoutGrid`, `Map`, `Building2`) that keeps the accessible name unchanged. `PAGE_CONTAINER` uses `pt-4 md:pt-5 pb-8 md:pb-10`; keep the header short and the gap under it at `mb-3 md:mb-4`.
 
 ## 4. Pass 0-Adopt verification evidence (verbatim)
 
@@ -972,6 +975,39 @@ ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
 .tmp-* files in the repo: 0
 ```
 
+## 7.21 Pass 13 verification evidence (verbatim)
+
+```
+RED unit: Tests 4 failed | 6 passed (10)
+GREEN unit: Test Files 1 passed (1), Tests 10 passed (10) [layout-consistency]
+E2E first run: 4 failed (brand-logo old size thresholds) -> thresholds updated to compact logo
+E2E targeted (brand-logo + layout-consistency): 10 passed
+E2E full: 84 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+
+live 3005 (offline Redis overrides, current build):
+desktop 1280x900:
+  /?source=fixtures       status=200 header=32,20 1216x85.5 bottom=105.5 brand=189.6x40 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false firstCardTop=501
+  /map?source=fixtures    status=200 header=32,20 1216x85.5 bottom=105.5 brand=189.6x40 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+  /cities?source=fixtures status=200 header=32,20 1216x85.5 bottom=105.5 brand=189.6x40 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+  /privacy                status=200 header=32,20 1216x85.5 bottom=105.5 brand=189.6x40 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+mobile 390x844:
+  /?source=fixtures       status=200 header=32,16 326x131 bottom=147 brand=151.7x32 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false firstCardTop=806
+  /map?source=fixtures    status=200 header=32,16 326x131 bottom=147 brand=151.7x32 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+  /cities?source=fixtures status=200 header=32,16 326x131 bottom=147 brand=151.7x32 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+  /privacy                status=200 header=32,16 326x131 bottom=147 brand=151.7x32 icons=Dashboard:1/1,Map:1/1,Cities:1/1 overflow=false
+
+icon library: lucide-react (already installed), LayoutGrid / Map / Building2
+
+typecheck=0
+lint=0       0 errors, 0 warnings; antislop: no violations in 99 file(s)
+test=0       Test Files 49 passed (49), Tests 412 passed (412); node --test: 35 pass, 0 fail
+build=0      15/15 static pages, 19 routes
+e2e=0        84 passed, 2 skipped, 0 failed
+
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
 ## 8. Backlog
 
 Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
@@ -986,4 +1022,4 @@ Closed and removed from this list in Pass 8: `src/lib/seo/sitemap.ts` no longer 
 
 ## 9. Next action
 
-The app is **Release-Ready** at the Pass 12 checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B, Pass 9C, Pass 10, Pass 11 and Pass 12, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear. Pass 10 makes the scheduled Maynilad syncs reuse an isolated persistent browser profile outside the repo; check the `TubigWatch-Maynilad-Sync` run log shows `Browser profile: persistent at ...` with no lock warning.
+The app is **Release-Ready** at the Pass 13 checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B, Pass 9C, Pass 10, Pass 11, Pass 12 and Pass 13, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear. Pass 10 makes the scheduled Maynilad syncs reuse an isolated persistent browser profile outside the repo; check the `TubigWatch-Maynilad-Sync` run log shows `Browser profile: persistent at ...` with no lock warning.

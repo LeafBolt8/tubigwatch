@@ -44,6 +44,9 @@ async function assertHeader(page: Page, baseline: Geometry, activeLabel: string 
 
   for (let i = 0; i < NAV_LABELS.length; i += 1) {
     await expect(navLinks.nth(i)).toHaveText(NAV_LABELS[i]!);
+    const icon = navLinks.nth(i).locator('svg[aria-hidden="true"]');
+    await expect(icon).toHaveCount(1);
+    await expect(icon).toBeVisible();
     if (NAV_LABELS[i] === activeLabel) {
       await expect(navLinks.nth(i)).toHaveAttribute('aria-current', 'page');
     } else {
@@ -78,6 +81,12 @@ test('header and container geometry match the dashboard across every tab', async
   await page.goto('/?source=fixtures');
   await expect(page.getByRole('heading', { level: 1, name: 'TubigWatch' })).toBeVisible();
   const baseline = await measure(page);
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width >= 1024) {
+    // Compact desktop header: was 197px tall at y=64.
+    expect(baseline.headerHeight).toBeLessThanOrEqual(96);
+    expect(baseline.headerTop + baseline.headerHeight).toBeLessThanOrEqual(120);
+  }
   await assertHeader(page, baseline, 'Dashboard');
 
   for (const route of ROUTES) {
@@ -86,4 +95,25 @@ test('header and container geometry match the dashboard across every tab', async
     await expect(page.locator('[data-site-header]:visible')).toBeVisible();
     await assertHeader(page, baseline, route.active);
   }
+});
+
+test('nav tabs with icons fit without horizontal overflow at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/?source=fixtures');
+  const header = page.locator('[data-site-header]:visible');
+  await expect(header).toBeVisible();
+  const navLinks = header.getByRole('navigation', { name: 'Primary' }).getByRole('link');
+  await expect(navLinks).toHaveCount(NAV_LABELS.length);
+
+  for (let i = 0; i < NAV_LABELS.length; i += 1) {
+    const box = await navLinks.nth(i).boundingBox();
+    if (!box) throw new Error(`missing nav box for ${NAV_LABELS[i]}`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
+
+  const fits = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(fits).toBe(true);
 });

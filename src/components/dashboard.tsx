@@ -413,8 +413,8 @@ export default function Dashboard({
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8 mb-8 flex flex-col gap-6">
-        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 lg:flex-row lg:items-center">
+      <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-5 md:p-6 mb-6 flex flex-col gap-4">
+        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-center">
           {/* Source metadata */}
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-500">
               <span>
@@ -477,7 +477,7 @@ export default function Dashboard({
           </p>
         )}
 
-        <div className="mt-6 flex flex-col gap-4">
+        <div className="mt-4 flex flex-col gap-4">
           {/* Row 1: Search and status filters */}
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="relative flex-1">

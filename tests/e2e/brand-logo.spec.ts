@@ -35,7 +35,7 @@ test('header renders the TubigWatch logo with one TubigWatch h1', async ({ page 
     .toBe(true);
 });
 
-test('header logo renders at the larger size in each project viewport', async ({ page }, testInfo) => {
+test('header logo renders at the compact header size in each project viewport', async ({ page }, testInfo) => {
   await page.goto('/?source=fixtures');
 
   const logo = page.getByRole('heading', { level: 1, name: 'TubigWatch' }).locator('img');
@@ -50,8 +50,10 @@ test('header logo renders at the larger size in each project viewport', async ({
     description: `${testInfo.project.name}: ${box.width.toFixed(1)}x${box.height.toFixed(1)}`,
   });
 
-  const minWidth = testInfo.project.name === 'Mobile Safari' ? 200 : 260;
+  // Pass 13 compact header: the wordmark is 32-40px tall (about 150-190px wide).
+  const minWidth = testInfo.project.name === 'Mobile Safari' ? 140 : 180;
   expect(box.width).toBeGreaterThanOrEqual(minWidth);
+  expect(box.height).toBeLessThanOrEqual(44);
   expect(Math.abs(box.width / box.height - LOGO_RATIO)).toBeLessThan(0.05);
 
   const fits = await page.evaluate(
@@ -71,8 +73,9 @@ test('header logo fits a 320px screen without horizontal overflow', async ({ pag
   expect(box).not.toBeNull();
   if (!box) throw new Error('no logo box');
 
-  // At 320px the card inner width is 206px, so the logo must step down to fit without clamping.
-  expect(box.width).toBeGreaterThanOrEqual(180);
+  // At 320px the compact logo is about 152px wide and must fit without clamping.
+  expect(box.width).toBeGreaterThanOrEqual(140);
+  expect(box.height).toBeLessThanOrEqual(40);
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   // The trimmed intrinsic ratio must be kept, so the logo is not distorted.
