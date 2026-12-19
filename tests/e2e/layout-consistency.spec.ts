@@ -10,6 +10,8 @@ type Geometry = {
   brandHeight: number;
   brandWidth: number;
   brandLinkHeight: number;
+  brandCenterOffset: number;
+  navCenterOffset: number;
 };
 
 async function measure(page: Page): Promise<Geometry> {
@@ -21,11 +23,16 @@ async function measure(page: Page): Promise<Geometry> {
   const img = brand.locator('img');
   await expect(img).toBeVisible();
 
+  const nav = header.getByRole('navigation', { name: 'Primary' });
   const headerBox = await header.boundingBox();
   const brandBox = await img.boundingBox();
   const linkBox = await brand.boundingBox();
-  if (!headerBox || !brandBox || !linkBox) throw new Error('missing header geometry');
+  const navBox = await nav.boundingBox();
+  if (!headerBox || !brandBox || !linkBox || !navBox) {
+    throw new Error('missing header geometry');
+  }
 
+  const headerCenter = headerBox.y + headerBox.height / 2;
   return {
     headerTop: headerBox.y,
     headerHeight: headerBox.height,
@@ -34,11 +41,16 @@ async function measure(page: Page): Promise<Geometry> {
     brandHeight: brandBox.height,
     brandWidth: brandBox.width,
     brandLinkHeight: linkBox.height,
+    brandCenterOffset: Math.abs(brandBox.y + brandBox.height / 2 - headerCenter),
+    navCenterOffset: Math.abs(navBox.y + navBox.height / 2 - headerCenter),
   };
 }
 
 async function assertHeader(page: Page, baseline: Geometry, activeLabel: string | null) {
   const header = page.locator('[data-site-header]:visible');
+  // Pass 14: the subtitle under the logo was removed for cleaner vertical spacing.
+  await expect(header).not.toContainText('Metro Manila water service advisories');
+  await expect(header.locator('[data-site-brand] p')).toHaveCount(0);
   const navLinks = header.getByRole('navigation', { name: 'Primary' }).getByRole('link');
   await expect(navLinks).toHaveCount(NAV_LABELS.length);
 
@@ -62,6 +74,12 @@ async function assertHeader(page: Page, baseline: Geometry, activeLabel: string 
   expect(Math.abs(current.brandHeight - baseline.brandHeight)).toBeLessThanOrEqual(1);
   expect(Math.abs(current.brandWidth - baseline.brandWidth)).toBeLessThanOrEqual(1);
   expect(Math.abs(current.brandLinkHeight - baseline.brandLinkHeight)).toBeLessThanOrEqual(1);
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width >= 640) {
+    // On the single-row layout the logo sits vertically centered with the nav tabs.
+    expect(current.brandCenterOffset).toBeLessThanOrEqual(2);
+    expect(current.navCenterOffset).toBeLessThanOrEqual(2);
+  }
 
   const fits = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
@@ -83,9 +101,9 @@ test('header and container geometry match the dashboard across every tab', async
   const baseline = await measure(page);
   const viewport = page.viewportSize();
   if (viewport && viewport.width >= 1024) {
-    // Compact desktop header: was 197px tall at y=64.
-    expect(baseline.headerHeight).toBeLessThanOrEqual(96);
-    expect(baseline.headerTop + baseline.headerHeight).toBeLessThanOrEqual(120);
+    // Compact desktop header: was 197px tall at y=64, 85.5px in Pass 13, now without subtitle.
+    expect(baseline.headerHeight).toBeLessThanOrEqual(88);
+    expect(baseline.headerTop + baseline.headerHeight).toBeLessThanOrEqual(112);
   }
   await assertHeader(page, baseline, 'Dashboard');
 

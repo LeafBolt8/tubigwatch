@@ -84,7 +84,7 @@ describe('shared SiteHeader', () => {
       const html = render(route);
       const routeBrand = html.match(/<img\b[^>]*alt="TubigWatch"[^>]*>/)?.[0];
       expect(routeBrand).toBe(brand);
-      expect(html).toContain('Metro Manila water service advisories');
+      expect(html).not.toContain('Metro Manila water service advisories');
       expect(html).toContain('data-site-header');
     }
   });
@@ -145,6 +145,19 @@ describe('shared SiteHeader', () => {
     expect(html).toContain('mb-3');
     expect(html).toContain('md:mb-4');
     expect(html).not.toContain('md:p-8 shadow-xl');
+  });
+
+  it('renders no subtitle under the brand logo and no leftover stack spacing', () => {
+    for (const route of ROUTES) {
+      const html = render(route);
+      expect(html).not.toContain('Metro Manila water service advisories');
+      expect(html).not.toContain('mt-0.5');
+    }
+    const html = render('/');
+    const brandBlock = html.match(/<div data-site-brand[^>]*>[\s\S]*?<\/(?:h1|div)>/)?.[0];
+    expect(brandBlock).toBeDefined();
+    expect(brandBlock).not.toContain('flex-col');
+    expect(brandBlock).not.toContain('<p');
   });
 });
 

@@ -63,11 +63,8 @@ export default function SiteHeader() {
       className="mb-3 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl md:mb-4 md:px-5 md:py-3"
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div data-site-brand className="flex flex-col">
+        <div data-site-brand className="flex">
           {isHome ? <h1 className="m-0 flex">{brand}</h1> : brand}
-          <p className="mt-0.5 text-xs leading-tight text-zinc-600 sm:text-sm">
-            Metro Manila water service advisories
-          </p>
         </div>
 
         <nav
