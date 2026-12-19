@@ -2,15 +2,36 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Outage } from '@/lib/schemas/outage';
 
-const { redisGet, readManualOutages } = vi.hoisted(() => ({
+const { redisGet, readManualOutages, cacheStore } = vi.hoisted(() => ({
   redisGet: vi.fn(),
   readManualOutages: vi.fn(),
+  cacheStore: new Map<string, { value: unknown; expires: number }>(),
 }));
 
-// The real Data Cache persists the wrapped result as JSON, which turns Dates into strings. Mirror
-// that here so the exported reader is tested across the same boundary the city page crosses.
+// The real Data Cache keeps the wrapped result for the configured revalidate window and persists
+// it as JSON (which turns Dates into strings). Mirror both behaviours so the reader is tested
+// across the same boundary the live pages cross.
 vi.mock('next/cache', () => ({
-  unstable_cache: (fn: () => unknown) => async () => JSON.parse(JSON.stringify(await fn())),
+  unstable_cache:
+    (
+      fn: (...args: unknown[]) => unknown,
+      keys: string[],
+      opts?: { revalidate?: number },
+    ) =>
+    async (...args: unknown[]) => {
+      const cacheKey = `${(keys ?? []).join(':')}:${JSON.stringify(args)}`;
+      const now = Date.now();
+      const hit = cacheStore.get(cacheKey);
+      if (hit && hit.expires > now) return JSON.parse(JSON.stringify(hit.value));
+
+      const fresh = await fn(...args);
+      const cloned = JSON.parse(JSON.stringify(fresh));
+      cacheStore.set(cacheKey, {
+        value: cloned,
+        expires: now + (opts?.revalidate ?? 0) * 1000,
+      });
+      return JSON.parse(JSON.stringify(cloned));
+    },
 }));
 vi.mock('@upstash/redis', () => ({
   Redis: class {
@@ -45,6 +66,26 @@ describe('getCachedGeminiOutages (Redis snapshot)', () => {
   beforeEach(() => {
     redisGet.mockReset();
     readManualOutages.mockReset();
+    cacheStore.clear();
+  });
+
+  it('serves a newly written Redis snapshot on the next call instead of a cached hour-old one', async () => {
+    readManualOutages.mockResolvedValue([]);
+    redisGet.mockResolvedValueOnce({
+      outages: [makeOutage('scraped-1', 'Holy Spirit')],
+      timestamp: Date.now(),
+    });
+
+    const first = await getCachedGeminiOutages();
+    expect(first.outages).toHaveLength(1);
+
+    redisGet.mockResolvedValueOnce({
+      outages: [makeOutage('scraped-1', 'Holy Spirit'), makeOutage('scraped-2', 'Baesa')],
+      timestamp: Date.now() + 1000,
+    });
+
+    const second = await getCachedGeminiOutages();
+    expect(second.outages).toHaveLength(2);
   });
 
   it('merges manual override rows into the stored snapshot', async () => {

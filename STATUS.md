@@ -29,6 +29,7 @@ Single source of truth for pass state, port allocation, and verification evidenc
 | 8 | `127.0.0.1:3005` | Final release polish: SEO route metadata, real sitemap timestamps, flat brand OG cards, CSP tidy-up, background compression, docs sync, release sign-off | COMPLETE |
 | 9A | none | Read-only Maynilad recon: Service Advisories DOM tables vs empty `/wp-json/interruptions/*` endpoints | COMPLETE |
 | 9B | none | Switch Maynilad primary ingestion to Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) with legacy endpoint fallback | COMPLETE |
+| 9C | none | Fix stale cache hiding synced Maynilad outages on `/` and make `/api/outages` serve the cached Redis snapshot by default | COMPLETE |
 
 Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. Only one dev server runs at a time.
 
@@ -36,6 +37,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-19 | 9C | COMPLETE | Diagnosed why the synced Maynilad rows were missing on `/`. Local `.env.local` Redis held the fresh snapshot `2026-12-19T07:01:40.599Z` with 22 rows (16 Maynilad + 6 Manila Water); `OutageSchema` + `normalizeOutages()` kept all 22 rows locally with zero drops. Root cause: stale Next.js Data Cache. `getCachedGeminiSnapshot` was wrapped in `unstable_cache` with `revalidate: 3600` (`src/lib/cache/outages.ts:145`), so live `/` rendered `Updated: 2026-12-19T06:01:53.045Z` and `/api/outages?source=gemini` returned only the 6 pre-sync Manila Water rows. Also `GET /api/outages` defaulted to a live Maynilad scrape (`/wp-json/interruptions/*` 403 + missing Playwright binary) and leaked `/home/sbx_user1051/...` paths in `sourceErrors`. Fix: removed `unstable_cache` from the Redis snapshot read (fresh Redis read each request), default `/api/outages` and `?source=gemini` both serve `getCachedGeminiOutages()` with `Cache-Control: no-store`, and `sourceErrors` redacts Windows/Unix filesystem paths to `[redacted-path]`. New tests in `cached-outages.test.ts` (+1 fresh snapshot on next call) and `outages-api.test.ts` (+3 cached default, gemini alias, path sanitization): RED 4 failed | 11 passed (15) → GREEN 15/15. Gates: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (395 Vitest in 47 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed). Local production check on `127.0.0.1:3005`: default `/api/outages` returned 22 outages (16 Maynilad + 6 Manila Water), `freshness: fresh`, `cache-control: no-store`; `/` showed `Updated: 2026-12-19T07:01:40.599Z` and Maynilad cities; ports 3000–3005 `http=000`; no Redis write; zero `.tmp-*` files. |
 | 2026-12-19 | 9B | COMPLETE | Maynilad primary ingestion switched to the live Service Advisories page (`/corporate/customers/service-advisories/`) DOM tables. `parseServiceAdvisoriesHtml()` classifies each `table.maynilad-table` by its Elementor tab panel `aria-labelledby` title, reads only **Scheduled Interruptions** and **Emergency Interruptions** (columns City, Barangay, From, Time, Reason required), counts and ignores **Septic Tank Cleaning Schedules**, includes rows hidden by Load More (`<tr style="display: none;">`), converts `M/D/YYYY` dates and time ranges (including `Ongoing to …` and the live `12/18/202` year typo), deduplicates rows, and sets `source.url` to the advisories page. Legacy `/wp-json/interruptions/{emergency,scheduled,rotational}` runs only when the page fetch fails or has zero recognizable interruption tables; both failing still yields `freshness: unavailable` with endpoint errors. Each table block is extracted before `parseHtmlTable` (512 KB cap kept); the 2 MB response cap applies to the page HTML. New `tests/unit/maynilad-advisories-page.test.ts` (10 tests), RED 7 failed | 3 passed (10) → GREEN 10/10 targeted. Live `sync:maynilad -- --dry-run` with offline Redis overrides parsed **16 outages (13 scheduled, 3 emergency) from 17 rows across 6 cities** (Manila, Quezon City, Imus City, Caloocan City, Paranaque City, Bacoor City), 1 Septic table ignored, 0 source errors, `Freshness: fresh`, no Redis write. Gates green: typecheck 0, lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations), test 0 (391 Vitest in 47 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed); ports 3000–3005 all `http=000`; zero `.tmp-*` files. |
 | 2026-12-18 | 8 | COMPLETE | Final release polish and sign-off; app is **Release-Ready**. Added unique metadata (title, description, canonical, Open Graph, Twitter) to `/`, `/map` and `/privacy`; `buildSitemapEntries()` uses real snapshot timestamps for static routes and latest outage timestamps for city/barangay routes, omits `lastModified` instead of fabricating `new Date()` when missing, and emits no deprecated `changeFrequency`/`priority`. Replaced the OG gradient with a flat `#f8fafc` card, solid `#0284c7` accent bar, droplet SVG and `TubigWatch` lockup; all five OG routes declare Node runtime and the barangay card keeps its cold/offline fallback. CSP adds `object-src 'none'` and removes deprecated `X-XSS-Protection`. `public/background.jpg` compressed 1,839,502 bytes (2752×1536) → 87,226 bytes (1600×893, quality 75) with a temp `System.Drawing` script removed afterward. JSON-LD intentionally omitted because it would need `dangerouslySetInnerHTML` (zero-script-injection invariant); metadata uses Next.js `Metadata` exports. RED 5 files failed / 7 failed | 3 passed → GREEN 22/22 targeted. Gates green: typecheck 0, lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations), test 0 (381 Vitest in 46 files + 35 node tests), build 0 (15/15 static pages, 19 routes), e2e 0 (80 passed, 2 skipped, 0 failed). Live 3005 checks passed (11 routes 200, custom 404, CSP/header checks, sitemap no changefreq/priority); ports 3000–3005 all `http=000`; zero `.tmp-*` files. |
 | 2026-12-18 | 7 | COMPLETE | Closed Cloudflare primitive F-67c5d58fe7: `public/sw.js` now uses cache `tubigwatch-v2`, precaches `/offline.html`, calls `skipWaiting()` and `clients.claim()`, bypasses `/admin`, `/api/admin`, `/api/cron` and `/api/push`, and only accepts same-origin relative paths in `notificationclick` before focusing a matching window or opening a new one. Deleted dead `public/logo.jpg`; generated `public/icon-512.png` (512×512) and `public/apple-touch-icon.png` (180×180) plus self-contained `public/offline.html`; manifest has 192 any, 512 any and 512 maskable icons. Added custom `not-found.tsx`, polished error/global-error, accurate loading skeletons, `/map` live freshness from cached `fetchedAt` with no AI Extraction copy, `/cities` store-error/staleness notice and real `Updated:` time, three honest map empty states, RFC 5545 `.ics` reminders with 1-hour alarms, official advisories/hotlines bar, inline Copied feedback (no `window.alert`), 44px touch targets, admin label associations, reduced-motion handling, push favorites sanitization, and deterministic map-popup E2E plus custom 404 E2E. RED 25 failed (4 files) → GREEN 30/30 targeted. Full gates green: typecheck 0, lint 0 (97 antislop files, 0 violations), test 0 (368 Vitest in 43 files + 35 node tests), build 0, e2e 0 (80 passed, 2 skipped). Live 3005 checks passed; ports 3000–3005 all `http=000`. |
@@ -68,6 +70,8 @@ Status after Pass 3.4: the cloud scheduler no longer reads Maynilad at all, so i
 Status after Pass 2: the silent wipeout is fixed in the merge layer, and Maynilad ingestion now has a real browser transport behind the plain fetch. It is still blocked from this network: Cloudflare answers 403 to every `/wp-json/interruptions/*` route even inside a cleared Chromium page, and the public interruption page no longer renders tables. The product reports `unavailable` with the reason, which is the honest state. Remaining risk: whether a GitHub Actions runner is allowed through is unverified.
 
 Status after Pass 9B (2026-12-19): Maynilad's live outages are read from the Service Advisories page DOM tables (`/corporate/customers/service-advisories/`): Scheduled and Emergency Interruptions only, Septic Tank Cleaning excluded. The old `/wp-json/interruptions/*` routes still answer 200 JSON with `data-max="0"` empty states (or 403 to a plain scripted fetch) and are kept only as a fallback when the page fetch fails or has no recognizable interruption table. Both failing still reports `unavailable` with errors.
+
+Status after Pass 9C (2026-12-19): the missing Maynilad rows were not a schema, normalization or UI filter bug; all 22 synced Redis rows (16 Maynilad + 6 Manila Water) survive the local read path. They were hidden by a one-hour Next.js Data Cache entry (`unstable_cache`, `revalidate: 3600`) and by `/api/outages` defaulting to a live scrape. The Redis snapshot is now read fresh on every request (no `unstable_cache`), `/api/outages` defaults to the cached snapshot with `Cache-Control: no-store`, and public `sourceErrors` redact filesystem paths.
 
 ## 4. Pass 0-Adopt verification evidence (verbatim)
 
@@ -848,6 +852,36 @@ ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
 .tmp-* files in the repo: 0
 ```
 
+## 7.17 Pass 9C verification evidence (verbatim)
+
+```
+local .env.local Redis:
+  timestamp 2026-12-19T07:01:40.599Z; total 22 = maynilad 16 + manila-water 6
+  OutageSchema valid; normalizeOutages -> 22 (16 + 6); 0 dropped
+
+live /api/outages?source=gemini:
+  HTTP 200; x-vercel-cache: MISS; age: 0; cache-control: public
+  fetchedAt 2026-12-19T07:07:40.890Z (response time); total 6 = manila-water 6, maynilad 0; freshness fresh
+
+live /:
+  HTTP 200; x-vercel-cache: MISS; age: 0; cache-control: private, no-cache, no-store, max-age=0, must-revalidate
+  Updated: 2026-12-19T06:01:53.045Z; Imus=0 Bacoor=0 Caloocan=0
+
+live /api/outages (default, before fix):
+  freshness unavailable; total 0; sourceErrors contain /home/sbx_user1051/.cache/ms-playwright/chromium_headless_shell-1248/chr
+
+RED   Test Files 2 failed (2), Tests 4 failed | 11 passed (15), EXIT=1
+GREEN Test Files 2 passed (2), Tests 15 passed (15), EXIT=0
+
+local production check (127.0.0.1:3005, stopped afterwards):
+  GET /api/outages -> 200, cache-control: no-store, total 22 (maynilad 16, manila-water 6), freshness fresh, sourceErrors []
+  GET /api/outages?source=gemini -> 200, total 22 (maynilad 16, manila-water 6), freshness fresh
+  GET / -> 200, Updated 2026-12-19T07:01:40.599Z, Maynilad cities present (Imus 44, Bacoor 5, Caloocan 6, Parañaque 6, Quezon City 12)
+
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
 ## 8. Backlog
 
 Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
@@ -862,4 +896,4 @@ Closed and removed from this list in Pass 8: `src/lib/seo/sitemap.ts` no longer 
 
 ## 9. Next action
 
-The app is **Release-Ready** at the Pass 9B checkpoint. Xavi audits and pushes the local commits, including Pass 9A and Pass 9B, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows now come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. Pass 9B live dry-run proof: 16 outages (13 scheduled, 3 emergency) from 17 rows across 6 cities, 1 Septic table ignored, freshness fresh, no source errors, no Redis write. The operator should run the real (non-dry-run) local sync once on Windows 11 to store the first batch of live Maynilad rows.
+The app is **Release-Ready** at the Pass 9C checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B and Pass 9C, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear.

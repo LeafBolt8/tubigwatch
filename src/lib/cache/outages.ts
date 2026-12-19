@@ -43,18 +43,22 @@ export const getCachedMayniladOutages = unstable_cache(
 );
 
 /***
- * Cached read of the snapshot the scheduled GitHub Action writes to Redis.
+ * Read of the snapshot the scheduled sync writes to Redis.
  *
- * Vercel does not scrape for the dashboard: `scripts/scrape.ts` runs every 6 hours and stores the
- * normalised rows under `last-known-good-outages`. This reader serves that snapshot, so a render
+ * Vercel does not scrape for the dashboard: `scripts/scrape.ts` and `scripts/sync-maynilad.ts` store
+ * the normalised rows under `last-known-good-outages`. This reader serves that snapshot, so a render
  * costs one Redis round-trip instead of a multi-minute scrape.
+ *
+ * Pass 9C removed the `unstable_cache` wrapper (revalidate 3600 s) from this read. A local Maynilad
+ * sync wrote a fresh Redis snapshot, but every page and `/api/outages?source=gemini` kept serving the
+ * pre-sync snapshot from Next.js Data Cache for up to an hour. Redis REST reads are cheap, so read it
+ * on each request and let a sync show up immediately.
  *
  * - Manual overrides stored by `/api/admin` are merged in, so an operator's row is not hidden
  *   behind the scraped snapshot.
  * - A snapshot older than 36 h is still served, but with an error message: a dead scraper must not
  *   look like a quiet day.
  * - An empty store, or an empty outage list, is reported as an error with any manual rows attached.
- * - revalidate: 3600 s, matching the scrape cadence, without a Redis read per request.
  */
 export type GeminiCachedOutagesResult = {
   outages: Outage[];
@@ -70,85 +74,81 @@ export type GeminiCachedOutagesResult = {
   referenceNowMs: number;
 };
 
-const getCachedGeminiSnapshot = unstable_cache(
-  async (): Promise<GeminiCachedOutagesResult> => {
-    try {
-      const nowMs = Date.now();
-      const data = await redis.get<{
-        outages: Outage[];
-        timestamp: number;
-        sourceStatus?: unknown;
-      }>('last-known-good-outages');
-      const manualOutages = await readManualOutages();
+const getCachedGeminiSnapshot = async (): Promise<GeminiCachedOutagesResult> => {
+  try {
+    const nowMs = Date.now();
+    const data = await redis.get<{
+      outages: Outage[];
+      timestamp: number;
+      sourceStatus?: unknown;
+    }>('last-known-good-outages');
+    const manualOutages = await readManualOutages();
 
-      // Optional by design: a legacy snapshot has no sourceStatus, and a malformed one is ignored
-      // rather than failing a read the dashboard can otherwise serve.
-      const parsedStatus = data?.sourceStatus
-        ? SourceHealthMapSchema.safeParse(data.sourceStatus)
-        : null;
-      const sourceStatus = parsedStatus?.success ? parsedStatus.data : undefined;
+    // Optional by design: a legacy snapshot has no sourceStatus, and a malformed one is ignored
+    // rather than failing a read the dashboard can otherwise serve.
+    const parsedStatus = data?.sourceStatus
+      ? SourceHealthMapSchema.safeParse(data.sourceStatus)
+      : null;
+    const sourceStatus = parsedStatus?.success ? parsedStatus.data : undefined;
 
-      if (!data || !data.outages || data.outages.length === 0) {
-        return {
-          outages: manualOutages,
-          errors: ['No data available yet. The scraper is warming up.'],
-          fetchedAt: null,
-          sourceStatus,
-          referenceNowMs: nowMs,
-        };
-      }
-
-      const ageHours = (nowMs - data.timestamp) / (1000 * 60 * 60);
-      const errors: string[] = [];
-
-      if (ageHours > 36) {
-        errors.push(`WARNING: Data is ${Math.round(ageHours)} hours old. The scraper may be broken.`);
-      }
-
-      // Redis stores JSON, so timestamps come back as strings even though the type says Date.
-      // Parsing through the schema restores real Dates; the city and barangay pages format and
-      // compare them directly, so a string there throws and the route renders the error boundary.
-      const snapshot = OutageSchema.array().safeParse(data.outages);
-      if (!snapshot.success) {
-        return {
-          outages: manualOutages,
-          errors: ['Stored outage data could not be read.'],
-          fetchedAt: null,
-          sourceStatus,
-          referenceNowMs: nowMs,
-        };
-      }
-
-      const merged =
-        manualOutages.length > 0
-          ? dedupById<Outage>([...snapshot.data, ...manualOutages])
-          : snapshot.data;
-
+    if (!data || !data.outages || data.outages.length === 0) {
       return {
-        outages: normalizeOutages(merged),
-        errors,
-        fetchedAt: data.timestamp,
+        outages: manualOutages,
+        errors: ['No data available yet. The scraper is warming up.'],
+        fetchedAt: null,
         sourceStatus,
         referenceNowMs: nowMs,
       };
-    } catch (error) {
-      console.error('Failed to read from Redis:', error);
+    }
+
+    const ageHours = (nowMs - data.timestamp) / (1000 * 60 * 60);
+    const errors: string[] = [];
+
+    if (ageHours > 36) {
+      errors.push(`WARNING: Data is ${Math.round(ageHours)} hours old. The scraper may be broken.`);
+    }
+
+    // Redis stores JSON, so timestamps come back as strings even though the type says Date.
+    // Parsing through the schema restores real Dates; the city and barangay pages format and
+    // compare them directly, so a string there throws and the route renders the error boundary.
+    const snapshot = OutageSchema.array().safeParse(data.outages);
+    if (!snapshot.success) {
       return {
-        outages: [],
-        errors: ['Database connection failed.'],
+        outages: manualOutages,
+        errors: ['Stored outage data could not be read.'],
         fetchedAt: null,
-        referenceNowMs: Date.now(),
+        sourceStatus,
+        referenceNowMs: nowMs,
       };
     }
-  },
-  ['gemini-outages-redis-v3'],
-  { revalidate: 3600, tags: ['gemini-outages-redis-v3'] },
-);
+
+    const merged =
+      manualOutages.length > 0
+        ? dedupById<Outage>([...snapshot.data, ...manualOutages])
+        : snapshot.data;
+
+    return {
+      outages: normalizeOutages(merged),
+      errors,
+      fetchedAt: data.timestamp,
+      sourceStatus,
+      referenceNowMs: nowMs,
+    };
+  } catch (error) {
+    console.error('Failed to read from Redis:', error);
+    return {
+      outages: [],
+      errors: ['Database connection failed.'],
+      fetchedAt: null,
+      referenceNowMs: Date.now(),
+    };
+  }
+};
 
 /**
- * Next's Data Cache stores the wrapped result as JSON, so the Date fields came back as strings
- * even after the Redis read revived them. The city page sorts with `getTime()` and formats with
- * `Intl.DateTimeFormat`, and both throw on a string, so re-parse at this boundary.
+ * Redis stores the snapshot as JSON, so the Date fields arrive as strings. The city page sorts
+ * with `getTime()` and formats with `Intl.DateTimeFormat`, and both throw on a string, so re-parse
+ * at this boundary.
  */
 export async function getCachedGeminiOutages(): Promise<GeminiCachedOutagesResult> {
   const snapshot = await getCachedGeminiSnapshot();
