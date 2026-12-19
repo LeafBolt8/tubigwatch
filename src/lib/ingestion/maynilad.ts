@@ -66,6 +66,9 @@ import { deriveProvince } from '@/lib/utils/province';
 import { sanitizeSourceError } from '@/lib/schemas/source-health';
 
 const MAYNI_BASE = 'https://www.mayniladwater.com.ph/wp-json/interruptions';
+/** Primary source: the live Service Advisories page whose DOM tables carry Scheduled + Emergency rows. */
+export const ADVISORY_PAGE_URL =
+  'https://www.mayniladwater.com.ph/corporate/customers/service-advisories/';
 const ENDPOINTS = ['emergency', 'scheduled', 'rotational'] as const;
 type MayniladEndpoint = (typeof ENDPOINTS)[number];
 
@@ -165,6 +168,8 @@ export class WafBlockedError extends Error {
  */
 export interface MayniladBrowserSession {
   fetchJsonText(url: string, signal?: AbortSignal): Promise<string>;
+  /** Optional HTML reader used by the Service Advisories primary source. */
+  fetchHtmlText?(url: string, signal?: AbortSignal): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -174,6 +179,7 @@ type MayniladFetchText = (url: string, signal?: AbortSignal) => Promise<string>;
 
 type RunTransport = {
   fetchText: MayniladFetchText;
+  fetchHtml: MayniladFetchText;
   close: () => Promise<void>;
 };
 
@@ -269,6 +275,41 @@ async function fetchJsonText(url: string, signal?: AbortSignal): Promise<string>
   }
 }
 
+/**
+ * Fetch the Service Advisories HTML page through the throttle. The response must be HTML and is
+ * capped by the same 2 MB limit as the JSON endpoints, so a huge shell never reaches parsing.
+ */
+async function fetchHtmlText(url: string, signal?: AbortSignal): Promise<string> {
+  const res = await throttledFetch(url, signal);
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+
+  if (res.status === 403 || res.status === 503) {
+    const prefix = await readBodyPrefix(res, WAF_PREFIX_BYTES);
+    throw new WafBlockedError(url, res.status, hasWafMarker(prefix) ? 'cloudflare-challenge' : 'blocked-status');
+  }
+
+  if (!res.ok) {
+    throw new Error(`${url} returned ${res.status} ${res.statusText}`);
+  }
+
+  if (!ct.includes('text/html')) {
+    const prefix = await readBodyPrefix(res, WAF_PREFIX_BYTES);
+    if (hasWafMarker(prefix)) throw new WafBlockedError(url, res.status, 'html-challenge');
+    throw new Error(`${url} returned content-type ${res.headers.get('content-type')}, expected text/html`);
+  }
+
+  let body: string;
+  try {
+    body = await readTextWithLimit(res, MAX_RESPONSE_BYTES, 'reject');
+  } catch (err) {
+    throw new Error(`failed to read body from ${url}: ${err}`);
+  }
+  if (hasWafMarker(body.slice(0, WAF_PREFIX_BYTES))) {
+    throw new WafBlockedError(url, res.status, 'html-challenge');
+  }
+  return body;
+}
+
 async function loadDefaultBrowserFactory(): Promise<MayniladBrowserFactory> {
   // Dynamic on purpose: Playwright is loaded only when a run is actually blocked.
   const mod = await import('./maynilad-browser');
@@ -330,8 +371,36 @@ function createRunTransport(input: {
     }
   };
 
+  const fetchSessionHtml = async (
+    opened: MayniladBrowserSession,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<string> => {
+    if (typeof opened.fetchHtmlText !== 'function') {
+      throw new Error(`browser session cannot read HTML from ${url}`);
+    }
+    return opened.fetchHtmlText(url, signal);
+  };
+
+  const fetchHtml: MayniladFetchText = async (url, signal) => {
+    if (browserActive && session) return fetchSessionHtml(session, url, signal);
+
+    try {
+      return await fetchHtmlText(url, signal);
+    } catch (err) {
+      if (!(err instanceof WafBlockedError)) throw err;
+      const opened = await openSession();
+      if (!opened) {
+        throw new Error(browserFailure ? `${err.message}; browser fallback failed: ${browserFailure}` : err.message);
+      }
+      browserActive = true;
+      return fetchSessionHtml(opened, url, signal);
+    }
+  };
+
   return {
     fetchText,
+    fetchHtml,
     close: async () => {
       const open = session;
       session = null;
@@ -638,6 +707,258 @@ function findHtmlFragmentValue(obj: Record<string, unknown>): string | null {
   return null;
 }
 
+// ---------- Service Advisories page (primary source) ----------
+
+export type AdvisoryKind = 'scheduled' | 'emergency';
+
+export type ParsedAdvisoryRow = {
+  kind: AdvisoryKind;
+  row: PartialOutageRow;
+};
+
+export type ServiceAdvisoriesParseResult = {
+  /** Number of Scheduled/Emergency tables that passed the tab check and the column check. */
+  recognizedTables: number;
+  /** Septic Tank Cleaning tables seen and deliberately ignored. */
+  ignoredSepticTables: number;
+  rows: ParsedAdvisoryRow[];
+  errors: string[];
+};
+
+const ADVISORY_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/** Columns an interruption table must carry. Septic tables only have City and Barangay. */
+const REQUIRED_INTERRUPTION_COLUMNS = ['city', 'barangay', 'from', 'time', 'reason'] as const;
+
+const CANONICAL_ADVISORY_HEADERS: Record<string, string> = {
+  city: 'City',
+  barangay: 'Barangay',
+  'specific area': 'Specific Area',
+  from: 'From',
+  to: 'To',
+  time: 'Time',
+  reason: 'Reason',
+};
+
+function canonicalAdvisoryHeader(raw: string): string {
+  const trimmed = raw.replace(/\s+/g, ' ').trim();
+  return CANONICAL_ADVISORY_HEADERS[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** Linear scan for <table>...</table> blocks, so a large WordPress shell never hits the table cap. */
+function findTableBlocks(html: string): Array<{ start: number; block: string }> {
+  const blocks: Array<{ start: number; block: string }> = [];
+  const openRe = /<table\b[^>]*>/gi;
+  const closeRe = /<\/table\s*>/gi;
+  let open: RegExpExecArray | null;
+  while ((open = openRe.exec(html)) !== null) {
+    const openEnd = open.index + open[0].length;
+    closeRe.lastIndex = openEnd;
+    const close = closeRe.exec(html);
+    if (!close) break;
+    const end = close.index + close[0].length;
+    blocks.push({ start: open.index, block: html.slice(open.index, end) });
+    openRe.lastIndex = end;
+  }
+  return blocks;
+}
+
+function readTagAttribute(tag: string, name: string): string {
+  const lowerTag = tag.toLowerCase();
+  const needle = `${name.toLowerCase()}=`;
+  const idx = lowerTag.indexOf(needle);
+  if (idx === -1) return '';
+  let pos = idx + needle.length;
+  while (pos < tag.length && /\s/.test(tag[pos] ?? '')) pos++;
+  const quote = tag[pos];
+  if (quote === '"' || quote === "'") {
+    const end = tag.indexOf(quote, pos + 1);
+    return end === -1 ? '' : tag.slice(pos + 1, end).trim();
+  }
+  const raw = tag.slice(pos);
+  const stop = raw.search(/[\s>]/);
+  return (stop === -1 ? raw : raw.slice(0, stop)).trim();
+}
+
+/** Strip tags with a linear character walk (no regex backtracking on upstream HTML). */
+function stripHtmlTags(raw: string): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]!;
+    if (ch === '<') {
+      inTag = true;
+      continue;
+    }
+    if (ch === '>') {
+      inTag = false;
+      out += ' ';
+      continue;
+    }
+    if (!inTag) out += ch;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Which tab owns this table: Scheduled Interruptions, Emergency Interruptions, or Septic Tank
+ * Cleaning Schedules. The Elementor nested-tabs panel carries `aria-labelledby` pointing at the tab
+ * button; the button text is the section name. A table outside a known tab gets null and is skipped.
+ */
+function classifyAdvisoryTable(
+  html: string,
+  tableStart: number,
+): 'emergency' | 'scheduled' | 'septic' | null {
+  const panelIdx = html.lastIndexOf('e-n-tab-content-', tableStart);
+  if (panelIdx === -1 || tableStart - panelIdx > 50_000) return null;
+  const tagStart = html.lastIndexOf('<', panelIdx);
+  const tagEnd = html.indexOf('>', panelIdx);
+  if (tagStart === -1 || tagEnd === -1) return null;
+  const labelledBy = readTagAttribute(html.slice(tagStart, tagEnd + 1), 'aria-labelledby');
+  if (!labelledBy) return null;
+
+  let titleIdx = html.indexOf(`id="${labelledBy}"`);
+  if (titleIdx === -1) titleIdx = html.indexOf(`id='${labelledBy}'`);
+  if (titleIdx === -1) return null;
+
+  let titleEnd = Math.min(html.length, titleIdx + 600);
+  for (const closeTag of ['</button>', '</a>', '</span>', '</div>']) {
+    const closeIdx = html.indexOf(closeTag, titleIdx);
+    if (closeIdx !== -1 && closeIdx < titleEnd) titleEnd = closeIdx;
+  }
+  const label = stripHtmlTags(html.slice(titleIdx, titleEnd)).toLowerCase();
+  if (label.includes('septic')) return 'septic';
+  if (label.includes('emergency')) return 'emergency';
+  if (label.includes('scheduled')) return 'scheduled';
+  return null;
+}
+
+function formatAdvisoryDateParts(monthRaw: string, dayRaw: string, yearRaw: string, original: string): string {
+  const month = Number.parseInt(monthRaw, 10);
+  const day = Number.parseInt(dayRaw, 10);
+  const year = Number.parseInt(yearRaw, 10);
+  const monthName = ADVISORY_MONTHS[month - 1];
+  if (!monthName || day < 1 || day > 31 || year < 1900 || year > 2100) return original;
+  return `${monthName} ${day}, ${year}`;
+}
+
+/**
+ * The live DOM tables use M/D/YYYY (e.g. 12/19/2026, 12/1/2026). The legacy row mapper understands
+ * "October 15, 2026", so dates are converted to that shape. The live Emergency table occasionally
+ * drops the last year digit ("12/18/202"); when that 3-digit year is a prefix of the To year, the
+ * To year is used so the row is not lost to a source typo.
+ */
+function normalizeAdvisoryDate(raw: string, toRaw?: string): string {
+  const value = raw.trim();
+  if (value === '') return value;
+  const full = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (full) return formatAdvisoryDateParts(full[1]!, full[2]!, full[3]!, value);
+  const short = /^(\d{1,2})\/(\d{1,2})\/(\d{3})$/.exec(value);
+  if (short && toRaw) {
+    const to = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(toRaw.trim());
+    if (to && to[3]!.startsWith(short[3]!)) {
+      return formatAdvisoryDateParts(short[1]!, short[2]!, to[3]!, value);
+    }
+  }
+  return value;
+}
+
+/** "Ongoing to 10:00 PM" starts at the beginning of the From day; dashes become "to". */
+function normalizeAdvisoryTime(raw: string): string {
+  const value = raw.replace(/\s+/g, ' ').trim();
+  if (value === '') return value;
+  const ongoing = /^ongoing\s+to\s+(\d{1,2}:\d{2}\s*[AP]M)$/i.exec(value);
+  if (ongoing) return `12:00 AM to ${ongoing[1]!.toUpperCase()}`;
+  const dashed = /^(\d{1,2}:\d{2}\s*[AP]M)\s*[-\u2013\u2014]\s*(\d{1,2}:\d{2}\s*[AP]M)$/i.exec(value);
+  if (dashed) return `${dashed[1]!.toUpperCase()} to ${dashed[2]!.toUpperCase()}`;
+  return value;
+}
+
+/**
+ * Parse the Service Advisories page HTML: only the Scheduled Interruptions and Emergency
+ * Interruptions tables are read, and only when the table carries the required interruption
+ * columns. Septic Tank Cleaning Schedules are counted and skipped. Rows hidden by the page's
+ * Load More script are still in the HTML and are parsed the same way.
+ */
+export function parseServiceAdvisoriesHtml(html: string): ServiceAdvisoriesParseResult {
+  const result: ServiceAdvisoriesParseResult = {
+    recognizedTables: 0,
+    ignoredSepticTables: 0,
+    rows: [],
+    errors: [],
+  };
+  const seenRows = new Set<string>();
+
+  for (const block of findTableBlocks(html)) {
+    const kind = classifyAdvisoryTable(html, block.start);
+    if (kind === 'septic') {
+      result.ignoredSepticTables++;
+      continue;
+    }
+    if (!kind) continue;
+
+    let table: ParsedTable;
+    try {
+      table = parseHtmlTable(block.block);
+    } catch (err) {
+      result.errors.push(
+        `service-advisories: ${err instanceof ParseError ? err.message : String(err)}`,
+      );
+      continue;
+    }
+
+    const headers = table.headers.map(canonicalAdvisoryHeader);
+    const lowerHeaders = new Set(headers.map((header) => header.toLowerCase()));
+    if (!REQUIRED_INTERRUPTION_COLUMNS.every((column) => lowerHeaders.has(column))) continue;
+    result.recognizedTables++;
+
+    const fromIdx = headers.findIndex((header) => header.toLowerCase() === 'from');
+    const toIdx = headers.findIndex((header) => header.toLowerCase() === 'to');
+    const timeIdx = headers.findIndex((header) => header.toLowerCase() === 'time');
+
+    for (const rawCells of table.rows) {
+      const cells = [...rawCells];
+      const toRaw = toIdx !== -1 ? cells[toIdx] : undefined;
+      if (fromIdx !== -1) cells[fromIdx] = normalizeAdvisoryDate(cells[fromIdx] ?? '', toRaw);
+      if (toIdx !== -1) cells[toIdx] = normalizeAdvisoryDate(cells[toIdx] ?? '');
+      if (timeIdx !== -1) cells[timeIdx] = normalizeAdvisoryTime(cells[timeIdx] ?? '');
+
+      const row = rowToPartialOutage(cells, kind, headers);
+      if (!row) continue;
+
+      const dedupeKey = [
+        kind,
+        row.city.trim().toLowerCase(),
+        row.barangays
+          .map((barangay) => barangay.name)
+          .sort()
+          .join('|'),
+        row.startsAt?.toISOString() ?? '',
+        row.endsAt?.toISOString() ?? '',
+        row.reason.trim().toLowerCase(),
+      ].join('::');
+      if (seenRows.has(dedupeKey)) continue;
+      seenRows.add(dedupeKey);
+      result.rows.push({ kind, row });
+    }
+  }
+
+  return result;
+}
+
 // ---------- grouping ----------
 
 /** Grouping key: rows that share these four are the same interruption. */
@@ -728,6 +1049,56 @@ function makeOutageId(
   return createHash('sha1').update(key).digest('hex').slice(0, 16);
 }
 
+type RowWithType = { row: PartialOutageRow; type: MayniladEndpoint };
+
+/**
+ * Group rows by (city, startsAt, endsAt, reason), build one Outage per group, and validate each
+ * through OutageSchema. Shared by the Service Advisories primary source and the legacy endpoints.
+ */
+function collectValidatedOutages(
+  allRows: RowWithType[],
+  fetchedAt: Date,
+  sourceUrlFor: (type: MayniladEndpoint) => string,
+): { validated: OutageSchemaType[]; validatedOrigins: MayniladEndpoint[][]; errors: string[] } {
+  const errors: string[] = [];
+  const groups = new Map<string, RowWithType[]>();
+  for (const entry of allRows) {
+    const key = groupKey(entry.row);
+    let group = groups.get(key);
+    if (!group) {
+      group = [];
+      groups.set(key, group);
+    }
+    group.push(entry);
+  }
+
+  const outages: OutageSchemaType[] = [];
+  const outageOrigins: MayniladEndpoint[][] = [];
+  for (const entries of groups.values()) {
+    const first = entries[0]!;
+    const outage = buildOutage(entries.map((entry) => entry.row), first.type);
+    if (!outage) continue;
+    outage.source.url = sourceUrlFor(first.type);
+    outage.source.fetchedAt = fetchedAt;
+    outages.push(outage);
+    outageOrigins.push([...new Set(entries.map((entry) => entry.type))]);
+  }
+
+  const validated: OutageSchemaType[] = [];
+  const validatedOrigins: MayniladEndpoint[][] = [];
+  for (let i = 0; i < outages.length; i++) {
+    const parsed = OutageSchema.safeParse(outages[i]);
+    if (parsed.success) {
+      validated.push(parsed.data);
+      validatedOrigins.push(outageOrigins[i]!);
+    } else {
+      errors.push(`outage validation failed: ${JSON.stringify(parsed.error.issues)}`);
+    }
+  }
+
+  return { validated, validatedOrigins, errors };
+}
+
 // ---------- public API ----------
 
 export async function fetchMayniladOutages(opts?: {
@@ -763,6 +1134,52 @@ export async function fetchMayniladOutages(opts?: {
 
   try {
     const fetchedAt = new Date();
+
+    // Primary source: the live Service Advisories page DOM tables (Scheduled + Emergency).
+    const primaryStartedAt = Date.now();
+    try {
+      const html = await transport.fetchHtml(ADVISORY_PAGE_URL, controller.signal);
+      assertResponseSize(html, ADVISORY_PAGE_URL);
+      const parsed = parseServiceAdvisoriesHtml(html);
+      if (parsed.recognizedTables > 0) {
+        const primaryRows: RowWithType[] = parsed.rows.map((entry) => ({
+          row: entry.row,
+          type: entry.kind,
+        }));
+        const collected = collectValidatedOutages(primaryRows, fetchedAt, () => ADVISORY_PAGE_URL);
+        const primaryErrors = [...parsed.errors, ...collected.errors];
+        const rowsByEndpoint: Record<MayniladEndpoint, number> = {
+          emergency: 0,
+          scheduled: 0,
+          rotational: 0,
+        };
+        for (const entry of parsed.rows) rowsByEndpoint[entry.kind]++;
+        const elapsedMs = Date.now() - primaryStartedAt;
+        const primaryEndpoints: MayniladEndpointStats[] = ENDPOINTS.map((endpoint) => ({
+          endpoint,
+          pagesFetched: 1,
+          rowsCollected: rowsByEndpoint[endpoint],
+          outagesBuilt: collected.validatedOrigins.filter((types) => types.includes(endpoint)).length,
+          stoppedReason: 'data-max-reached',
+          dataMax: null,
+          elapsedMs,
+        }));
+        return {
+          outages: collected.validated,
+          freshness:
+            collected.validated.length === 0 && primaryErrors.length > 0 ? 'unavailable' : 'fresh',
+          sourceErrors: primaryErrors,
+          fetchedAt,
+          pagesFetched: 1,
+          truncated: false,
+          endpoints: primaryEndpoints,
+        };
+      }
+    } catch {
+      // Fall through to the legacy JSON endpoints when the page is blocked, unreachable, or has no
+      // recognizable interruption tables. Legacy errors are reported exactly as before.
+    }
+
     const allRows: Array<{ row: PartialOutageRow; type: MayniladEndpoint }> = [];
     const maxPages = Math.max(1, opts?.maxPages ?? MAX_PAGES);
     let pagesFetched = 0;
@@ -789,58 +1206,26 @@ export async function fetchMayniladOutages(opts?: {
       });
     }
 
-    // Group rows by (startsAt, endsAt, reason) and build one Outage per group.
-    const groups = new Map<string, Array<{ row: PartialOutageRow; type: MayniladEndpoint }>>();
-    for (const entry of allRows) {
-      const k = groupKey(entry.row);
-      let g = groups.get(k);
-      if (!g) {
-        g = [];
-        groups.set(k, g);
-      }
-      g.push(entry);
-    }
-
-    const outages: OutageSchemaType[] = [];
-    const outageOrigins: MayniladEndpoint[][] = [];
-    for (const entries of groups.values()) {
-      // Build one outage from the group. Use the type of the first entry as the source URL context.
-      const first = entries[0]!;
-      const outage = buildOutage(entries.map((e) => e.row), first.type);
-      // Ungroupable rows (no anchored start) are dropped rather than guessed at.
-      if (!outage) continue;
-      // Re-fetch source URL to the specific endpoint we used (best effort).
-      outage.source.url = `${MAYNI_BASE}/${first.type}`;
-      outage.source.fetchedAt = fetchedAt;
-      outages.push(outage);
-      outageOrigins.push([...new Set(entries.map((e) => e.type))]);
-    }
-
-    // Validate every built outage through the schema. A failing outage is dropped (logged to
-    // sourceErrors) rather than failing the whole fetch.
-    const validated: OutageSchemaType[] = [];
-    const validatedOrigins: MayniladEndpoint[][] = [];
-    for (let i = 0; i < outages.length; i++) {
-      const result = OutageSchema.safeParse(outages[i]);
-      if (result.success) {
-        validated.push(result.data);
-        validatedOrigins.push(outageOrigins[i]!);
-      } else {
-        sourceErrors.push(`outage validation failed: ${JSON.stringify(result.error.issues)}`);
-      }
-    }
+    const collected = collectValidatedOutages(
+      allRows,
+      fetchedAt,
+      (type) => `${MAYNI_BASE}/${type}`,
+    );
+    sourceErrors.push(...collected.errors);
 
     // Attribute each surviving outage back to every endpoint that fed its group.
     for (const stats of endpoints) {
-      stats.outagesBuilt = validatedOrigins.filter((types) => types.includes(stats.endpoint)).length;
+      stats.outagesBuilt = collected.validatedOrigins.filter((types) =>
+        types.includes(stats.endpoint),
+      ).length;
     }
 
     // Freshness: 'unavailable' only if ALL endpoints failed.
     const freshness =
-      validated.length === 0 && sourceErrors.length > 0 ? 'unavailable' : 'fresh';
+      collected.validated.length === 0 && sourceErrors.length > 0 ? 'unavailable' : 'fresh';
 
     return {
-      outages: validated,
+      outages: collected.validated,
       freshness,
       sourceErrors,
       fetchedAt,

@@ -4,7 +4,7 @@ Owner: Xavi (architect / DeepSeek-side planner).
 Executor: Iniesta (Windows 11 terminal executor).
 This file is the single cold-start document. Read it top to bottom before touching the repo.
 
-Release status (Pass 8, 2026-12-18): **Release-Ready** — SEO metadata, real sitemap timestamps, flat brand OG cards, CSP tidy-up, mobile background compression and the five-document sync are complete; local gates and live checks on `127.0.0.1:3005` are green.
+Release status (Pass 9B, 2026-12-19): **Release-Ready** — Maynilad ingestion now reads the live `/corporate/customers/service-advisories/` DOM tables (Scheduled + Emergency, Septic Tank Cleaning excluded) with the old `/wp-json/interruptions/*` routes kept as fallback; new unit tests and the live `--dry-run` parse real outages; all five gates are green and ports 3000–3005 are `http=000`.
 
 ---
 
@@ -280,15 +280,15 @@ Every row below was read in the source, not assumed. Where the code differs from
 
 ### D.2 Ingestion contracts
 
-Maynilad (`src/lib/ingestion/maynilad.ts`, 608 lines):
+Maynilad (`src/lib/ingestion/maynilad.ts`, 1,241 lines):
 
-- Base `https://www.mayniladwater.com.ph/wp-json/interruptions`; endpoints `emergency`, `scheduled`, `rotational`.
-- Plain `fetch(url, { signal })`, no custom headers. `GET` only.
-- The response is a JSON object whose value is a **string** containing an HTML table fragment.
-- Pipeline: fetch → `fetchJsonText` (rejects non-`application/json` and `!res.ok`) → `parseHtmlTable` → `parseMaynilad` → `rowToPartialOutage` (7 columns; 6 for rotational) → group by start/end/reason → `OutageSchema.parse`.
-- Pagination via `data-next` / `data-max` / `data-page`. Limits: `MAX_PAGES=10`, `THROTTLE_MS=1000`, `FETCH_TIMEOUT_MS=60000`, `OVERALL_TIMEOUT_MS=180000`.
+- **Primary source (Pass 9B):** `https://www.mayniladwater.com.ph/corporate/customers/service-advisories/`, one HTML page (about 416 KB live) fetched with the same 2 MB response cap. The page renders three `table.maynilad-table` blocks inside Elementor tab panels (`<div id="e-n-tab-content-…" role="tabpanel" aria-labelledby="e-n-tab-title-…">`). `parseServiceAdvisoriesHtml()` reads the tab title from that link, accepts only **Scheduled Interruptions** and **Emergency Interruptions**, and requires the columns `City`, `Barangay`, `From`, `Time`, `Reason`; **Septic Tank Cleaning Schedules** (only City / Municipality + Barangay) are counted and ignored. Each `<table>...</table>` block is extracted and passed to `parseHtmlTable` separately, so the 512 KB table cap is never hit by the page shell. All rows in the HTML are read, including rows hidden by the Load More script (`<tr style="display: none;">`). Identical rows (city, barangay, schedule, reason) are deduplicated.
+- **Dates and times:** the DOM tables use `M/D/YYYY` (`12/19/2026`, `12/1/2026`) and `10:00 PM to 6:00 AM`; the parser converts dates to the legacy `October 15, 2026` shape for `rowToPartialOutage`, treats `Ongoing to 10:00 PM` as a `12:00 AM` start, accepts dash separators, and recovers the live `12/18/202` three-digit-year typo from the matching `To` year.
+- **Fallback:** if the page fetch fails (HTTP error, network error, WAF) or contains zero recognizable interruption tables, `fetchMayniladOutages()` runs the legacy WP REST routes unchanged. When both sources fail the result is `freshness: 'unavailable'` with the legacy endpoint errors; a healthy fallback reports the legacy endpoint URL on `source.url`.
+- **Source link:** every outage parsed from the page carries `source.url = ADVISORY_PAGE_URL` so a resident lands on the live official advisories table.
+- **Legacy fallback routes:** base `https://www.mayniladwater.com.ph/wp-json/interruptions`; endpoints `emergency`, `scheduled`, `rotational`. Plain `fetch(url, { signal })`. The response is a JSON string holding an HTML table fragment. Pipeline: fetch → `fetchJsonText` → `parseHtmlTable` → `parseMaynilad` → `rowToPartialOutage` (7 columns; 6 for rotational) → group by city/start/end/reason → `OutageSchema.parse`. Pagination via `data-next` / `data-max` / `data-page`; limits `MAX_PAGES=10`, `THROTTLE_MS=1000`, `FETCH_TIMEOUT_MS=60000`, `OVERALL_TIMEOUT_MS=180000`.
 - Status mapping in `row-to-partial-outage.ts`: emergency → `active`, scheduled and rotational → `scheduled`. Confidence always `official`.
-- **Blocked today:** all three endpoints return Cloudflare 403 from this network (Section A.3).
+- Pass 9A recon found those legacy routes return HTTP 200 JSON strings with `data-max="0"` empty tables (`None` / `No scheduled interruptions found.`) while the Service Advisories page shows live rows; they still answer 403 to a plain scripted fetch from this network (Section A.3).
 
 Manila Water (`src/lib/ingestion/manila-water.ts`):
 
@@ -343,13 +343,13 @@ UI: `src/components/source-health-banner.tsx` renders `role="status"` notes when
 `src/lib/ingestion/maynilad.ts` keeps the same public result (`MayniladFetchResult`) and the same `SourceInput` mapping, so `mergeSnapshot` needed no change.
 
 - `WafBlockedError` marks a request that a WAF answered instead of data: HTTP 403 or 503, or a `text/html` answer whose first 4096 bytes contain `just a moment`, `cf-mitigated` or `challenge-platform`. The marker scan uses `includes` on a bounded slice; there is no regex on a response body.
-- `MayniladBrowserSession` is `{ fetchJsonText(url, signal), close() }`; `MayniladBrowserFactory` builds one. `fetchMayniladOutages({ browserFactory })` takes the factory: `undefined` uses the Playwright session, `null` stays fetch-only.
+- `MayniladBrowserSession` is `{ fetchJsonText(url, signal), fetchHtmlText?(url, signal), close() }`; `MayniladBrowserFactory` builds one. `fetchMayniladOutages({ browserFactory })` takes the factory: `undefined` uses the Playwright session, `null` stays fetch-only. The Playwright session implements `fetchHtmlText` for the Service Advisories page: in-page fetch when it returns real HTML; in headed mode a blocked fetch falls back to navigating the page, waiting for the challenge title to clear, and returning `page.content()`.
 - One transport per run. The plain fetch is tried first. On the first `WafBlockedError` the session opens lazily, and every later request in that run (all three endpoints, every `?id=<cursor>` page) goes through it, so Cloudflare is solved at most once. The session is closed in `finally`.
 - A factory that throws is not retried: the sanitized reason (120 chars, via `sanitizeSourceError`) is folded into the per-endpoint error, `stoppedReason` is `fetch-error`, and the result is `freshness: 'unavailable'`. No crash, no empty-but-fresh claim.
 - `src/lib/ingestion/maynilad-browser.ts` imports `playwright` dynamically (`await import('playwright')`), so no Next.js bundle pulls a browser driver. It opens headless Chromium on the Maynilad origin, waits up to 20 s for the interstitial title to clear, then runs same-origin `fetch(url, { credentials: 'include' })` inside the page. `close()` is idempotent and also runs when opening fails.
 - `.github/workflows/scrape.yml` installed `npx playwright install chromium` for this transport until Pass 3.4. It no longer does: the workflow now reads Manila Water only (Section D.7), so no browser is needed on the runner. `npx playwright install chromium` is still required on any machine that runs `npm run sync:maynilad` locally.
 
-Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback has nothing to read and was not built. Whether Maynilad's WAF lets a GitHub Actions runner through is still unverified.
+Live recon on `2026-12-09` from this network (real Chromium, cleared homepage, `cf_clearance` present): `/wp-json/` answers 200 and lists `/interruptions/{emergency,scheduled,rotational,traffic}`, but every one of those routes answers 403 with the challenge, in the page context and on top-level navigation, and the challenge never clears. `/water-service-interruption/` redirects to a 2015 article with no tables in the DOM, so a DOM-table fallback was not built then. Pass 9B supersedes that conclusion for the current site: the Service Advisories page at `/corporate/customers/service-advisories/` now renders live Scheduled and Emergency tables in the DOM, and it is the primary source (Section D.12).
 
 The headed transport is now proven on a residential IP. The operator ran `npm run sync:maynilad -- --dry-run` and then `npm run sync:maynilad` on Windows 11 and both succeeded: the run printed `0 outage(s)`, `Freshness: fresh`, `Source errors: none`, `Maynilad health: ok`, and `Manila Water preserved: 5 outages`. So the visible-window clearance works against the live WAF, and the single-source merge kept the other concessionaire intact. The scheduled workflow does not use this transport at all (Section D.7).
 
@@ -430,6 +430,14 @@ Other app files: `layout.tsx`, `error.tsx`, `global-error.tsx`, `(home)/loading.
 - **CSP tidy-up:** `next.config.ts` adds `object-src 'none'` and removes deprecated `X-XSS-Protection`; `default-src`, `'unsafe-inline'` script/style for Next bootstrap, `frame-ancestors`, `base-uri`, `form-action`, `nosniff`, `X-Frame-Options`, HSTS, referrer policy, permissions policy, CORP and COOP remain.
 - **Mobile background:** `public/background.jpg` was re-encoded with a temporary `System.Drawing` script in `$TEMP` (deleted afterward): 2752×1536 / 1,839,502 bytes → 1600×893 / 87,226 bytes, JPEG quality 75, HighQualityBicubic.
 - **Release status:** README, this file, STATUS, HANDOFF and PRD are synced; the app is **Release-Ready** pending Xavi's push and the operational checks still tracked in `STATUS.md` (first production workflow run and Gemini quota).
+
+### D.12 Pass 9B Maynilad Service Advisories primary source
+
+- **Recon (Pass 9A, read-only):** the three `/wp-json/interruptions/*` routes answer 200 JSON strings with `data-max="0"` and one empty-state row (`None`, `No scheduled interruptions found.`). The live rows exist only in the DOM of `/corporate/customers/service-advisories/`: three `table.maynilad-table` blocks inside Elementor tab panels for Scheduled Interruptions, Emergency Interruptions and Septic Tank Cleaning Schedules (14 Scheduled rows and 5 Emergency rows on 2026-12-18, later 14 + 3). Load More is client-side only (no XHR; the rows are already in the HTML). WordPress posts and custom post types carry no outage data.
+- **Implementation:** `parseServiceAdvisoriesHtml()` classifies each table by the tab panel's `aria-labelledby` → tab title, requires the interruption columns, converts dates/times, calls `rowToPartialOutage()` and deduplicates rows. `fetchHtmlText()` uses the same 2 MB cap and WAF detection as the JSON fetcher; `maynilad-browser.ts` adds `fetchHtmlText()` for the headed session. `collectValidatedOutages()` is shared by the page and legacy paths. `scripts/sync-maynilad.ts` counts cities from `affectedAreas[].barangays[]` (the old `outage.city` field is absent on built outages).
+- **Tests:** new `tests/unit/maynilad-advisories-page.test.ts` (10 tests): scheduled + emergency parse, hidden rows included, Septic ignored, M/D/YYYY + time ranges + typo/ongoing normalization, dedupe, page fallback on HTTP 500 and when no interruption table is present, both-fail `unavailable`, 512 KB and 2 MB caps. Existing Maynilad tests pass unchanged.
+- **Live dry-run (2026-12-19, offline Redis overrides, zero Redis writes):** 17 rows parsed → 16 outages (13 scheduled groups, 3 emergency), 6 cities (Manila, Quezon City, Imus City, Caloocan City, Paranaque City, Bacoor City), 1 Septic table ignored, 0 source errors, `Freshness: fresh`.
+- **Gates (final tree):** typecheck 0; lint 0 (0 errors, 0 warnings, antislop 97 files, 0 violations); test 0 (391 Vitest in 47 files + 35 node tests); build 0 (15/15 static pages, 19 routes); e2e 0 (80 passed, 2 skipped, 0 failed). Ports 3000–3005 all `http=000`.
 
 ---
 

@@ -12,7 +12,7 @@ During typhoon season, water advisories are scattered across slow, mobile-hostil
 To bypass serverless timeouts, TubigWatch decouples the ingestion engine from the web app. Two independent writers fill one Redis snapshot, and each one writes only its own concessionaire:
 
 - **GitHub Actions** runs every 6 hours and reads **Manila Water only** (`--source=manila-water`). Manila Water answers a datacenter IP.
-- **Windows Task Scheduler** on a residential machine runs `npm run sync:maynilad` every 6 hours and reads **Maynilad** through a visible browser window that clears the Cloudflare challenge once.
+- **Windows Task Scheduler** on a residential machine runs `npm run sync:maynilad` every 6 hours and reads **Maynilad** through a visible browser window that clears the Cloudflare challenge once. It reads the live Service Advisories page DOM tables (Scheduled and Emergency Interruptions; Septic Tank Cleaning is excluded), with the older `/wp-json/interruptions/*` routes kept only as a fallback.
 
 A single-source run goes through `mergeSingleSourceSync`, so it replaces only its own rows and leaves the other concessionaire's rows, health and `lastSuccessAt` untouched. The Next.js app only reads the cache.
 
@@ -90,7 +90,7 @@ npm run dev
 
 ### Refreshing Maynilad locally
 
-Maynilad's endpoints answer a scripted request with a Cloudflare 403. The local sync opens a real browser window, clears the challenge once, and reads the official feed:
+Maynilad's live advisories are the tables on `/corporate/customers/service-advisories/`; its old WP REST routes answer a scripted request with a Cloudflare 403 and currently return empty `data-max="0"` tables. The local sync opens a real browser window, clears the challenge once, reads the Service Advisories page (Scheduled and Emergency Interruptions, not Septic Tank Cleaning) and falls back to the old endpoints only when that page fails or has no interruption table:
 
 ```bash
 npx playwright install chromium

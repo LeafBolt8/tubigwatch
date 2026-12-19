@@ -67,7 +67,7 @@ export function isEmptyFragment(fragment: string): boolean {
 const TH_RE = /<th\b[^>]*>([\s\S]*?)<\/th>/gi;
 const TD_RE = /<td\b[^>]*>([\s\S]*?)<\/td>/gi;
 const TR_RE = /<tr\b[\s>][\s\S]*?<\/tr>/gi;
-const TABLE_OPEN_RE = /<table[^>]*class\s*=\s*["']?\s*advisory-table/si;
+const TABLE_OPEN_RE = /<table[^>]*class\s*=\s*["']?\s*(?:advisory-table|maynilad-table)/si;
 
 export function parseHtmlTable(fragment: string): ParsedTable {
   assertHtmlSize(fragment);

@@ -114,6 +114,12 @@ function abortError(): Error {
   return Object.assign(new Error('aborted'), { name: 'AbortError' });
 }
 
+/** True when a fetched HTML body is the Cloudflare interstitial, not the real page. */
+function isChallengeHtml(body: string): boolean {
+  const head = body.slice(0, 5000).toLowerCase();
+  return head.includes(CHALLENGE_TITLE) || head.includes('cf-mitigated');
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`browser fetch timed out after ${timeoutMs}ms: ${label}`)), timeoutMs);
@@ -311,7 +317,53 @@ export async function createPlaywrightMayniladSession(
       return waitForJsonBody(page, challengeTimeoutMs, active);
     };
 
-    return { fetchJsonText, close };
+    const fetchHtmlText = async (url: string, callSignal?: AbortSignal): Promise<string> => {
+      const active = callSignal ?? signal;
+      if (active?.aborted) throw abortError();
+
+      let result: PageFetchResult | null = null;
+      try {
+        result = await withTimeout(
+          page.evaluate(async (target: string): Promise<PageFetchResult> => {
+            const res = await fetch(target, { credentials: 'include' });
+            const body = await res.text();
+            return {
+              ok: res.ok,
+              status: res.status,
+              contentType: res.headers.get('content-type') ?? '',
+              body,
+            };
+          }, url),
+          PAGE_FETCH_TIMEOUT_MS,
+          url,
+        );
+      } catch (error) {
+        if (headless) throw error;
+        console.warn(`In-page HTML fetch failed for ${url}; showing the page instead.`);
+      }
+
+      if (result !== null) {
+        const isHtml = result.contentType.toLowerCase().includes('text/html');
+        if (result.ok && isHtml && !isChallengeHtml(result.body)) return result.body;
+
+        if (headless) {
+          if (!result.ok) throw new Error(`browser fetch ${url} returned ${result.status}`);
+          if (!isHtml) {
+            throw new Error(
+              `browser fetch ${url} returned content-type ${result.contentType}, expected text/html`,
+            );
+          }
+          throw new Error(`browser fetch ${url} returned a challenge page`);
+        }
+      }
+
+      // Headed only: show the page in the window, wait for the challenge to clear, then read it.
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS }).catch(() => undefined);
+      await waitForClearance(page, challengeTimeoutMs, active);
+      return page.content();
+    };
+
+    return { fetchJsonText, fetchHtmlText, close };
   } catch (err) {
     await close();
     throw err;

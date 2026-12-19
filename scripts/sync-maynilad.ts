@@ -1,10 +1,12 @@
 /**
  * Local, zero-cost Maynilad sync.
  *
- * Maynilad's WP REST routes answer 403 with a Cloudflare challenge to scripted callers. A person
- * using their own browser can clear that challenge once. This script opens a real, visible browser
- * window, waits for the challenge to leave the page, and reads the same endpoints through that
- * window. It is the free alternative to paying for a proxy or a CAPTCHA service.
+ * Maynilad's advisory data comes from the Service Advisories page DOM tables (Scheduled and
+ * Emergency; Septic Tank Cleaning is excluded), with the old WP REST routes kept as a fallback.
+ * Those routes answer 403 with a Cloudflare challenge to scripted callers. A person using their
+ * own browser can clear that challenge once. This script opens a real, visible browser window,
+ * waits for the challenge to leave the page, and reads the page through that window. It is the
+ * free alternative to paying for a proxy or a CAPTCHA service.
  *
  * Two safety rules:
  *   - `--dry-run` never writes to Redis and never sends a push.
@@ -87,9 +89,10 @@ function countCities(result: MayniladFetchResult): { cities: number; barangays: 
   const barangays = new Set<string>();
 
   for (const outage of result.outages) {
-    cities.add(outage.city ?? 'unknown');
+    if (outage.city) cities.add(outage.city);
     for (const area of outage.affectedAreas) {
       for (const barangay of area.barangays) {
+        if (barangay.city) cities.add(barangay.city);
         barangays.add(barangay.name);
       }
     }

@@ -129,7 +129,7 @@ Pass 3.1 (`127.0.0.1:3004`), search-grounded fallback:
 
 Pass 3.2 (no dev port), local headed-browser sync:
 
-- `npm run sync:maynilad` opens a visible browser window, waits up to 90 s for Cloudflare's challenge to leave the page, and reads Maynilad's official endpoints through that window. It costs nothing: no proxy, no CAPTCHA service, no new dependency.
+- `npm run sync:maynilad` opens a visible browser window, waits up to 90 s for Cloudflare's challenge to leave the page, and reads Maynilad's official Service Advisories page DOM tables through that window (Scheduled + Emergency; Septic Tank Cleaning excluded), with the old `/wp-json/interruptions/*` routes only as fallback. It costs nothing: no proxy, no CAPTCHA service, no new dependency.
 - `--dry-run` prints the outage, city and barangay counts and writes nothing. Without it, the script needs Redis credentials and updates `last-known-good-outages` only when the fetch returned usable rows.
 - `mergeSingleSourceSync()` replaces only Maynilad rows. Manila Water rows and its stored health stay exactly as they were, and a failed local fetch returns `shouldWrite: false`, so it can never overwrite a good snapshot.
 - Three offline tests cover the merge before the code existed (RED 3 failed, then GREEN 11/11). All five gates are green and ports 3000 to 3004 are closed.
@@ -162,3 +162,11 @@ Pass 4 status, criterion by criterion (`127.0.0.1:3005`):
 - Rizal coordinates: **met**. Six new `CITY_COORDS` entries; `tests/unit/geo.test.ts` checks each one, with and without the province suffix, inside the Rizal bounding box.
 - Honesty rules: **met**. No `dangerouslySetInnerHTML`, no fabricated timestamp, no "no data" collapsed into "no outages", zero antislop violations in 89 files.
 - All five gates green and every port closed: **met**. Typecheck 0, lint 0, test 0 (283 Vitest in 30 files plus 35 node tests), build 0, e2e 0 (72 passed, 2 skipped, 0 failed); ports 3000–3005 all `http=000`.
+
+Pass 9B status, criterion by criterion (no dev port):
+
+- **Primary Maynilad source: met live.** `parseServiceAdvisoriesHtml()` reads `/corporate/customers/service-advisories/`, classifies each `table.maynilad-table` by its Elementor tab panel `aria-labelledby` title, and accepts only Scheduled Interruptions and Emergency Interruptions. Required columns (City, Barangay, From, Time, Reason) are enforced after `parseHtmlTable`; tables outside those tabs (Septic Tank Cleaning) are counted and ignored, so no septic row is ever emitted.
+- **DOM edge cases: met in unit tests.** Hidden Load More rows (`<tr style="display: none;">`) are parsed; `M/D/YYYY` dates convert to the legacy schedule shape; `Ongoing to …` becomes a `12:00 AM` start; dash separators work; the live `12/18/202` three-digit-year typo is recovered from the matching `To` year; duplicate rows are deduplicated; each table block is extracted before the 512 KB `parseHtmlTable` cap while the 2 MB page cap is unchanged.
+- **Legacy fallback: met in unit tests.** The old `/wp-json/interruptions/{emergency,scheduled,rotational}` path runs only when the page fetch throws, returns a non-OK/WAF response, or yields zero recognizable interruption tables. If both sources fail the result is `freshness: unavailable` with the legacy endpoint errors.
+- **Live dry-run: met.** With offline Redis overrides and zero Redis writes, `npm run sync:maynilad -- --dry-run` parsed 17 rows (14 scheduled, 3 emergency) into 16 outage groups (13 scheduled, 3 emergency) across 6 cities (Manila, Quezon City, Imus City, Caloocan City, Paranaque City, Bacoor City), with 26 barangays, 1 Septic table ignored, `Freshness: fresh` and `Source errors: none`.
+- **Gates: met.** typecheck 0; lint 0 (0 errors, 0 warnings, 97 antislop files, 0 violations); test 0 (391 Vitest tests in 47 files + 35 node tests); build 0 (15/15 static pages, 19 routes); e2e 0 (80 passed, 2 skipped, 0 failed); ports 3000–3005 all `http=000`. New `tests/unit/maynilad-advisories-page.test.ts`: 10 tests, RED 7 failed | 3 passed → GREEN 10/10.
