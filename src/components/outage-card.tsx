@@ -277,7 +277,7 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
             : 'border-l-zinc-400'
       }`}
     >
-      <div className="p-6 flex flex-col gap-3 h-full">
+      <div className="p-4 sm:p-6 flex flex-col gap-3 h-full">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -297,7 +297,7 @@ export default function OutageCard({ outage, now }: OutageCardProps) {
             </span>
           </div>
           {timeRange && (
-            <span className="text-xl md:text-2xl font-semibold text-zinc-700 text-right tabular-nums">
+            <span className="w-full sm:w-auto text-left md:text-right text-lg sm:text-xl md:text-2xl font-semibold text-zinc-700 tabular-nums">
               {timeRange}
             </span>
           )}

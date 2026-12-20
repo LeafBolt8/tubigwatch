@@ -60,13 +60,13 @@ function parseProviderFilter(raw: string | null): ProviderFilter {
 function pillClasses(status: StatusFilter, value: StatusFilter): string {
   const active = status === value;
   return active
-    ? 'inline-flex items-center justify-center bg-white text-zinc-900 shadow-sm rounded-lg px-2 sm:px-6 py-2.5 text-base sm:text-lg font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2'
-    : 'inline-flex items-center justify-center text-zinc-600 hover:text-zinc-900 rounded-lg px-2 sm:px-6 py-2.5 text-base sm:text-lg font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
+    ? 'inline-flex min-h-11 shrink-0 items-center justify-center bg-white text-zinc-900 shadow-sm rounded-lg px-1.5 sm:px-6 py-2 sm:py-2.5 text-xs sm:text-lg font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2'
+    : 'inline-flex min-h-11 shrink-0 items-center justify-center text-zinc-600 hover:text-zinc-900 rounded-lg px-1.5 sm:px-6 py-2 sm:py-2.5 text-xs sm:text-lg font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
 }
 
 function providerPillClasses(selected: boolean, selectedText: string): string {
   const base =
-    'inline-flex w-full sm:w-auto min-h-12 items-center justify-center rounded-lg px-2 sm:px-6 py-2.5 text-base sm:text-lg font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
+    'inline-flex w-full min-w-0 min-h-11 sm:min-h-12 items-center justify-center rounded-lg px-1 sm:px-6 py-2 sm:py-2.5 text-xs sm:text-lg font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
 
   return selected
     ? `${base} bg-white ${selectedText} shadow-sm`
@@ -413,10 +413,10 @@ export default function Dashboard({
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-5 md:p-6 mb-6 flex flex-col gap-4">
-        <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 lg:flex-row lg:items-center">
+      <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-3.5 sm:p-5 md:p-6 mb-3 sm:mb-4 flex flex-col gap-3 sm:gap-4">
+        <div className="flex flex-col justify-between gap-1 border-b border-slate-200 pb-2.5 sm:gap-4 sm:pb-4 lg:flex-row lg:items-center">
           {/* Source metadata */}
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs leading-snug font-medium text-zinc-500 sm:text-sm">
               <span>
                 {sourceLabel ?? (
                   <>
@@ -435,13 +435,13 @@ export default function Dashboard({
           </div>
 
           {/* Actions and Status */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-row flex-nowrap items-center gap-2">
             <button
               type="button"
               disabled={isLocating}
               title={nearMeEnabled ? 'Disable Near Me' : 'Enable Near Me'}
               onClick={toggleNearMe}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 ${
+              className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:gap-2 sm:text-sm ${
                 isLocating
                   ? 'cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400'
                   : nearMeEnabled
@@ -449,12 +449,14 @@ export default function Dashboard({
                     : 'border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50'
               }`}
             >
-              <MapPin className="h-4 w-4" />
+              <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
               {isLocating ? 'Locating...' : nearMeEnabled ? `Prioritizing ${userCity ?? 'Near Me'}` : 'Near Me'}
-              {nearMeEnabled && !isLocating && <X className="ml-1 h-4 w-4" />}
+              {nearMeEnabled && !isLocating && <X className="ml-1 h-4 w-4 shrink-0" aria-hidden="true" />}
             </button>
 
-            <EnablePush />
+            <div className="min-w-0 [&_button]:min-h-11 [&_button]:whitespace-nowrap [&_button]:px-2.5 [&_button]:text-xs sm:[&_button]:px-4 sm:[&_button]:text-sm">
+              <EnablePush />
+            </div>
           </div>
         </div>
 
@@ -477,18 +479,18 @@ export default function Dashboard({
           </p>
         )}
 
-        <div className="mt-4 flex flex-col gap-4">
+        <div className="mt-2 sm:mt-4 flex flex-col gap-2 sm:gap-4">
           {/* Row 1: Search and status filters */}
-          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="relative flex-1">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                <Search className="h-6 w-6 text-zinc-400" />
+          <div className="flex flex-col justify-between gap-2 sm:gap-4 lg:flex-row lg:items-center">
+            <div className="relative min-w-0 flex-1">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+                <Search className="h-5 w-5 text-zinc-400 sm:h-6 sm:w-6" aria-hidden="true" />
               </div>
               <input
                 type="text"
-                className="block w-full rounded-xl border border-transparent bg-slate-50 py-3 pl-12 pr-4 text-lg leading-6 placeholder-zinc-500 transition-all focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="block w-full rounded-xl border border-transparent bg-slate-50 py-2.5 pl-11 pr-3 text-base leading-6 placeholder-zinc-500 transition-all focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 sm:py-3 sm:pl-12 sm:pr-4 sm:text-lg"
                 aria-label="Search advisories"
-                placeholder="Search by city, barangay, or reason…"
+                placeholder="Search by city, barangay…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -497,7 +499,7 @@ export default function Dashboard({
               />
             </div>
 
-            <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-slate-200/60 p-1 md:inline-flex md:w-auto md:flex-wrap md:items-center">
+            <div className="flex w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-slate-200/60 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:inline-flex md:w-auto md:flex-wrap">
               <button
                 type="button"
                 // Pinned overrides the status pills; without this, All and Pinned would both look active.
@@ -508,7 +510,7 @@ export default function Dashboard({
                   updateUrl('all', searchQuery, providerFilter);
                 }}
               >
-                All <span className="ml-1.5 px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-base">{total}</span>
+                All <span className="ml-1 px-1.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700 text-xs sm:ml-1.5 sm:px-2 sm:text-base">{total}</span>
               </button>
               <button
                 type="button"
@@ -519,8 +521,8 @@ export default function Dashboard({
                   updateUrl('active', searchQuery, providerFilter);
                 }}
               >
-                <span className="w-2 h-2 rounded-full bg-red-500 mr-1.5 inline-block"></span> Active{' '}
-                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-base">{active}</span>
+                <span className="w-2 h-2 rounded-full bg-red-500 mr-1 sm:mr-1.5 inline-block"></span> Active{' '}
+                <span className="ml-1 px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 text-xs sm:ml-1.5 sm:px-2 sm:text-base">{active}</span>
               </button>
               <button
                 type="button"
@@ -531,8 +533,8 @@ export default function Dashboard({
                   updateUrl('scheduled', searchQuery, providerFilter);
                 }}
               >
-                <span className="w-2 h-2 rounded-full bg-amber-500 mr-1.5 inline-block"></span> Scheduled{' '}
-                <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-base">{scheduled}</span>
+                <span className="w-2 h-2 rounded-full bg-amber-500 mr-1 sm:mr-1.5 inline-block"></span> Scheduled{' '}
+                <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs sm:ml-1.5 sm:px-2 sm:text-base">{scheduled}</span>
               </button>
               <button
                 type="button"
@@ -544,20 +546,20 @@ export default function Dashboard({
                 }}
                 className={pillClasses(showOnlyFavorites ? 'active' : 'all', 'active')}
               >
-                <Pin className="w-4 h-4 mr-1.5" /> Pinned
+                <Pin className="w-4 h-4 mr-1 sm:mr-1.5" /> Pinned
               </button>
             </div>
           </div>
 
           {/* Row 2: Provider filters */}
-          <div className="grid w-full grid-cols-2 gap-1 self-start rounded-lg bg-slate-200/60 p-1 sm:inline-flex sm:w-auto sm:flex-row sm:items-center">
+          <div className="grid w-full grid-cols-3 gap-1 self-start rounded-lg bg-slate-200/60 p-1 sm:inline-flex sm:w-auto sm:flex-row sm:items-center">
             <button
               type="button"
               onClick={() => {
                 setProviderFilter('all');
                 updateUrl(statusFilter, searchQuery, 'all');
               }}
-              className={`${providerPillClasses(providerFilter === 'all', 'text-zinc-900')} col-span-2 sm:col-span-1`}
+              className={providerPillClasses(providerFilter === 'all', 'text-zinc-900')}
             >
               All Providers
             </button>
@@ -617,7 +619,7 @@ export default function Dashboard({
             <li key={city}>
               <h2
                 id={`city-${encodeURIComponent(city)}`}
-                className="bg-white text-slate-900 inline-flex items-center gap-2 px-6 py-3 rounded-2xl border border-slate-200 shadow-sm text-2xl md:text-3xl font-extrabold mb-6 scroll-mt-24 hover:border-slate-300 transition-colors"
+                className="bg-white text-slate-900 inline-flex items-center gap-2 px-4 py-2 sm:px-6 sm:py-3 rounded-2xl border border-slate-200 shadow-sm text-xl sm:text-2xl md:text-3xl font-extrabold mb-3 sm:mb-6 scroll-mt-24 hover:border-slate-300 transition-colors"
               >
                 <Link
                   href={`/city/${slugify(city)}${sourceParam === 'fixtures' ? '?source=fixtures' : ''}`}

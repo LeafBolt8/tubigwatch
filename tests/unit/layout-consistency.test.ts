@@ -138,13 +138,28 @@ describe('shared SiteHeader', () => {
     }
   });
 
-  it('uses compact header padding and a tighter gap under the header', () => {
+  it('uses compact mobile header padding and a tighter gap under the header', () => {
     const html = render('/');
-    expect(html).toContain('py-2.5');
-    expect(html).toContain('md:py-3');
+    expect(html).toContain('p-3');
+    expect(html).toContain('sm:px-5');
+    expect(html).toContain('sm:py-3');
     expect(html).toContain('mb-3');
     expect(html).toContain('md:mb-4');
     expect(html).not.toContain('md:p-8 shadow-xl');
+  });
+
+  it('balances the three nav tabs as an equal-width row on mobile', () => {
+    const html = render('/');
+    const nav = html.match(/<nav\b[^>]*aria-label="Primary"[^>]*>/)?.[0];
+    expect(nav).toBeDefined();
+    expect(nav).toContain('grid');
+    expect(nav).toContain('w-full');
+    expect(nav).toContain('grid-cols-3');
+    expect(nav).toContain('sm:flex');
+    for (const tag of navAnchors(html)) {
+      expect(tag).toContain('justify-center');
+      expect(tag).toContain('text-xs');
+    }
   });
 
   it('renders no subtitle under the brand logo and no leftover stack spacing', () => {
@@ -177,14 +192,15 @@ describe('shared page shell across routes', () => {
 
   it('uses the shared container width everywhere', () => {
     expect(PAGE_CONTAINER).toContain('max-w-[90rem]');
-    expect(PAGE_CONTAINER).toContain('mx-4');
-    expect(PAGE_CONTAINER).toContain('md:mx-auto');
-    expect(PAGE_CONTAINER).toContain('px-4');
+    expect(PAGE_CONTAINER).toContain('mx-auto');
+    // Pass 15: narrower mobile side gutters (12px) so a 390px phone gets a 366px card.
+    expect(PAGE_CONTAINER).toContain('px-3');
+    expect(PAGE_CONTAINER).toContain('sm:px-6');
     expect(PAGE_CONTAINER).toContain('md:px-8');
-    // Compact top spacing above the header (y ~16-20px), comfortable bottom padding kept.
-    expect(PAGE_CONTAINER).toContain('pt-4');
+    expect(PAGE_CONTAINER).toContain('pt-3');
     expect(PAGE_CONTAINER).toContain('md:pt-5');
     expect(PAGE_CONTAINER).toContain('pb-8');
+    expect(PAGE_CONTAINER).not.toContain('mx-4');
     expect(PAGE_CONTAINER).not.toContain('py-8');
     expect(PAGE_CONTAINER).not.toContain('my-8');
   });
@@ -210,6 +226,38 @@ describe('shared page shell across routes', () => {
     expect(dashboard).toContain('<EnablePush');
     expect(dashboard).not.toContain('View Map');
     expect(dashboard).not.toContain('Browse all cities');
+  });
+
+  it('keeps the mobile dashboard controls on single rows with a shorter search placeholder', () => {
+    const dashboard = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/dashboard.tsx'),
+      'utf8',
+    );
+    // Near Me and EnablePush share one non-wrapping row on mobile.
+    expect(dashboard).toContain('flex-row flex-nowrap');
+    // Status tabs scroll horizontally on one row instead of wrapping into a 2x2 box.
+    expect(dashboard).toContain('overflow-x-auto');
+    expect(dashboard).not.toContain('grid-cols-2 gap-1 rounded-lg');
+    // Provider selector is three equal columns on mobile, with no full-width All Providers.
+    expect(dashboard).toContain('grid w-full grid-cols-3');
+    expect(dashboard).not.toContain('col-span-2');
+    // Shorter placeholder fits the narrow search input.
+    expect(dashboard).toContain('placeholder="Search by city, barangay…"');
+    expect(dashboard).not.toContain('Search by city, barangay, or reason');
+    // Tighter mobile card padding.
+    expect(dashboard).toContain('p-3.5 sm:p-5 md:p-6');
+    expect(dashboard).toContain('mb-3 sm:mb-4');
+  });
+
+  it('aligns the outage card schedule text left on mobile and right on desktop', () => {
+    const card = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/outage-card.tsx'),
+      'utf8',
+    );
+    // Root cause of the stray right-aligned "06:00 AM": the schedule span was text-right at all sizes.
+    expect(card).toContain('text-left md:text-right');
+    expect(card).not.toMatch(/text-xl md:text-2xl font-semibold text-zinc-700 text-right/);
+    expect(card).toContain('p-4 sm:p-6');
   });
 
   it('removes duplicate top-level navigation buttons from subpages while keeping hierarchy and recovery links', () => {

@@ -60,16 +60,16 @@ export default function SiteHeader() {
   return (
     <header
       data-site-header
-      className="mb-3 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl md:mb-4 md:px-5 md:py-3"
+      className="mb-3 rounded-2xl border border-slate-100 bg-white p-3 shadow-xl sm:px-5 sm:py-3 md:mb-4"
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div data-site-brand className="flex">
           {isHome ? <h1 className="m-0 flex">{brand}</h1> : brand}
         </div>
 
         <nav
           aria-label="Primary"
-          className="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-slate-200/60 p-1"
+          className="grid w-full grid-cols-3 gap-1 rounded-lg bg-slate-200/60 p-1 sm:flex sm:w-auto sm:max-w-full sm:flex-wrap"
         >
           {NAV_ITEMS.map((item) => {
             const active = item.match(pathname);
@@ -80,7 +80,7 @@ export default function SiteHeader() {
                 href={item.href}
                 data-nav-item={item.label}
                 aria-current={active ? 'page' : undefined}
-                className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:px-4 sm:text-base ${
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:gap-1.5 sm:px-3 sm:text-sm md:px-4 md:text-base ${
                   active
                     ? 'bg-white text-zinc-900 shadow-sm'
                     : 'text-zinc-600 hover:text-zinc-900'

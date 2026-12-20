@@ -115,6 +115,107 @@ test('header and container geometry match the dashboard across every tab', async
   }
 });
 
+test('mobile layout: balanced tabs, single-row controls, compact header, first card above the fold', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?source=fixtures');
+
+  const header = page.locator('[data-site-header]:visible');
+  await expect(header).toBeVisible();
+  await expect(page.getByRole('article').first()).toBeVisible();
+
+  // 1. Narrower side gutters: header spans at least 360px on a 390px phone.
+  const headerBox = await header.boundingBox();
+  if (!headerBox) throw new Error('missing mobile header box');
+  expect(headerBox.width).toBeGreaterThanOrEqual(360);
+  expect(headerBox.x).toBeLessThanOrEqual(16);
+  expect(headerBox.x + headerBox.width).toBeGreaterThanOrEqual(390 - 16);
+
+  // 2. Balanced nav tabs: all three sit on one row with near-equal widths.
+  const navLinks = header.getByRole('navigation', { name: 'Primary' }).getByRole('link');
+  await expect(navLinks).toHaveCount(NAV_LABELS.length);
+  const navBoxes = [];
+  for (let i = 0; i < NAV_LABELS.length; i += 1) {
+    const box = await navLinks.nth(i).boundingBox();
+    if (!box) throw new Error(`missing nav box for ${NAV_LABELS[i]}`);
+    navBoxes.push(box);
+  }
+  const navTops = navBoxes.map((b) => b.y);
+  expect(Math.max(...navTops) - Math.min(...navTops)).toBeLessThanOrEqual(4);
+  const navWidths = navBoxes.map((b) => b.width);
+  expect(Math.max(...navWidths) - Math.min(...navWidths)).toBeLessThanOrEqual(4);
+
+  // 3. Near Me and Enable Notifications share one row.
+  const nearMe = page.getByRole('button', { name: /^Near Me$/ });
+  await expect(nearMe).toBeVisible();
+  const nearMeBox = await nearMe.boundingBox();
+  if (!nearMeBox) throw new Error('missing Near Me box');
+  const enablePush = page.getByRole('button', { name: 'Enable Notifications' });
+  if ((await enablePush.count()) > 0) {
+    const enableBox = await enablePush.boundingBox();
+    if (!enableBox) throw new Error('missing Enable Notifications box');
+    expect(Math.abs(nearMeBox.y - enableBox.y)).toBeLessThanOrEqual(4);
+  }
+
+  // 4. Status filter buttons share one single row.
+  const statusButtons = [
+    page.getByRole('button', { name: /^All\s+\d+/ }),
+    page.getByRole('button', { name: /^Active\b/ }),
+    page.getByRole('button', { name: /^Scheduled\b/ }),
+    page.getByRole('button', { name: /^Pinned$/ }),
+  ];
+  const statusTops: Array<number> = [];
+  for (const button of statusButtons) {
+    await expect(button).toBeVisible();
+    const box = await button.boundingBox();
+    if (!box) throw new Error('missing status filter box');
+    statusTops.push(box.y);
+  }
+  expect(Math.max(...statusTops) - Math.min(...statusTops)).toBeLessThanOrEqual(4);
+
+  // 5. Provider filter buttons share one single row (no full-width All Providers above the pair).
+  const providerButtons = [
+    page.getByRole('button', { name: /^All Providers$/ }),
+    page.getByRole('button', { name: /^Maynilad$/ }),
+    page.getByRole('button', { name: /^Manila Water$/ }),
+  ];
+  const providerTops: Array<number> = [];
+  for (const button of providerButtons) {
+    await expect(button).toBeVisible();
+    const box = await button.boundingBox();
+    if (!box) throw new Error('missing provider filter box');
+    providerTops.push(box.y);
+  }
+  expect(Math.max(...providerTops) - Math.min(...providerTops)).toBeLessThanOrEqual(4);
+
+  // 6. First outage card sits above the fold on 390x844.
+  const firstCard = page.getByRole('article').first();
+  const cardBox = await firstCard.boundingBox();
+  if (!cardBox) throw new Error('missing first outage card box');
+  expect(cardBox.y).toBeLessThanOrEqual(540);
+
+  // 7. Schedule times are left-aligned on mobile (no skewed right-aligned end time).
+  const schedule = firstCard.locator('.tabular-nums').first();
+  if ((await schedule.count()) > 0) {
+    const align = await schedule.evaluate((el) => getComputedStyle(el).textAlign);
+    expect(align).toBe('left');
+  }
+
+  // 8. Zero horizontal overflow at 390px and at 320px.
+  const fits390 = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(fits390).toBe(true);
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/?source=fixtures');
+  await expect(page.locator('[data-site-header]:visible')).toBeVisible();
+  await expect(page.getByRole('article').first()).toBeVisible();
+  const fits320 = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  expect(fits320).toBe(true);
+});
+
 test('nav tabs with icons fit without horizontal overflow at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/?source=fixtures');

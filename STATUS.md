@@ -38,6 +38,7 @@ Ports 3000, 3001, 3002, 3003, 3004 and 3005 are all closed at this checkpoint. O
 
 | Date | Pass | State | Note |
 |---|---|---|---|
+| 2026-12-20 | 15 | COMPLETE | Mobile layout overhaul. `PAGE_CONTAINER` now uses `mx-auto max-w-[90rem] px-3 pt-3 pb-8 sm:px-6 md:px-8 md:pt-5 md:pb-10` (was `mx-4 px-4 pt-4`), so a 390px phone gets a 366px header/card (x=12) and tablet/desktop keep wide margins. `SiteHeader` uses `p-3 sm:px-5 sm:py-3`, `mb-3 md:mb-4`, `gap-1` on mobile, and the nav is a balanced `grid w-full grid-cols-3` (`sm:flex sm:w-auto`) with centered links (`text-xs sm:text-sm md:text-base`, `px-1.5 sm:px-3 md:px-4`, `min-h-11 min-w-11`, icon `aria-hidden="true"`). `dashboard.tsx` controls card `p-3.5 sm:p-5 md:p-6 mb-3 sm:mb-4`, source line `text-xs`, `Near Me` + `EnablePush` on one `flex-row flex-nowrap` row (wrapper keeps EnablePush button compact on mobile and `min-h-11`), search placeholder shortened to `Search by city, barangay…` with `text-base sm:text-lg`, status tabs on one `flex-nowrap overflow-x-auto` row (`min-h-11`, compact counts), providers `grid grid-cols-3` equal columns (no `col-span-2` All Providers), city heading `mb-3 sm:mb-6`. Root cause of the right-aligned `06:00 AM`: the outage card schedule span was `text-right` at all widths; now `w-full sm:w-auto text-left md:text-right`, with card padding `p-4 sm:p-6`. RED unit 5 failed \| 9 passed (14) and RED e2e header 326 < 360 → GREEN unit 14/14, e2e 86 passed / 2 skipped / 0 failed. Live 3005 (offline Redis): mobile 390×844 header `12,12 366x114` bottom 126, tabs 108/108/108 @y=65, Near Me/Enable top 190/190, status tops 323, provider tops 383, first outage card top **516** (was 806), placeholder 201px in 278px, schedule left, overflow false; 320px header `12,12 296x114`, no overflow; `/`, `/map`, `/cities`, `/privacy` match header `12,12 366x114` on mobile and `32,20 1216x78` bottom 98 on desktop 1280×900 (first card 487, schedule right, no overflow). Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (416 Vitest in 49 files + 35 node tests), build 0, e2e 0 (86 passed, 2 skipped, 0 failed; one Mobile Safari hydration flake on `city heading opens...` passed on rerun and in the full rerun). Ports 3000–3005 `http=000`; zero `.tmp-*` files. |
 | 2026-12-19 | 14 | COMPLETE | Removed the `Metro Manila water service advisories` subtitle from `SiteHeader` only, so the logo lockup sits vertically centered against the Dashboard/Map/Cities tabs. `data-site-brand` wrapper changed from `flex flex-col` to `flex` (subtitle `<p>` and `mt-0.5` gone); brand is 32px on mobile and 40px on desktop, centered in the single-row layout. Kept intact: single `h1` on `/`, logo `alt`/dimensions/classes, one Lucide icon per tab (`aria-hidden="true"`), accessible names, `aria-current="page"`, `min-h-11 min-w-11`, compact padding `px-4 py-2.5 md:px-5 md:py-3`, `mb-3 md:mb-4`. Untouched non-header occurrences of the phrase: `tests/unit/og-template.test.ts` and the two `opengraph-image.tsx` descriptions (`Live Metro Manila water service advisories`). Unit RED 2 failed \| 9 passed (11) → GREEN 11/11. E2E `layout-consistency.spec.ts` adds assertions that the header has no subtitle and the logo/nav centers match the header center on desktop rows; desktop budget tightened to height ≤88 / bottom ≤112. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (413 Vitest in 49 files + 35 node tests), build 0, e2e 0 (84 passed, 2 skipped, 0 failed). Live 3005: desktop (1280×900) header `32,20 1216x78` bottom 98, brand 189.6×40, center gap 0/0, subtitle false, overflow false on `/`, `/map`, `/cities`, `/privacy`; mobile (390×844) header `32,16 326x114` bottom 130, brand 151.7×32, subtitle false, overflow false. Ports 3000–3005 `http=000`; zero `.tmp-*` files. |
 | 2026-12-19 | 13 | COMPLETE | Compact shared header and tab icons. `PAGE_CONTAINER` top padding cut from `my-8 py-8` (64px) to `pt-4 md:pt-5` with `pb-8 md:pb-10` kept; `SiteHeader` cut from `p-6 md:p-8` + nested `pb-6` to `px-4 py-2.5 md:px-5 md:py-3` with `mb-3 md:mb-4`, brand lockup scaled to `h-8 sm:h-9 md:h-10` (32–40px tall), subtitle `text-xs leading-tight sm:text-sm`, header row laid out in one horizontal row from `sm:` up. Nav tabs gain one Lucide outline icon each (`LayoutGrid` Dashboard, `Map` Map, `Building2` Cities), `h-4 w-4 shrink-0`, `strokeWidth={1.75}`, `aria-hidden="true"`, `gap-1.5`, with `min-h-11 min-w-11` and `aria-current="page"` kept. Dashboard controls card tightened modestly (`p-5 md:p-6`, `mb-6`, `gap-4`, `pb-4`, `mt-4`) with no logic change. Unit RED 4 failed | 6 passed (10) → GREEN 10/10; E2E `brand-logo.spec.ts` size thresholds updated to the compact logo (10/10 targeted); full e2e 84 passed, 2 skipped, 0 failed. Live 3005: desktop (1280×900) header `32,20 1216x85.5` bottom 105.5, brand 189.6×40, 1 icon per tab, first outage card top 501, no overflow; mobile (390×844) header `32,16 326x131` bottom 147, brand 151.7×32, no overflow. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (412 Vitest in 49 files + 35 node tests), build 0, e2e 0. Ports 3000–3005 `http=000`. |
 | 2026-12-19 | 12 | COMPLETE | Removed redundant navigation controls duplicated by `SiteHeader`. Removed: dashboard `View Map`, `Browse all cities` (toolbar) and the `Browse all cities` empty-state link; `/map`, `/cities`, `/city/[slug]`, `/barangay/[slug]` top `Back to Dashboard` links; `/cities` empty-state `Back to Dashboard`; `/privacy` bottom `Back to Dashboard`; `/admin` `Back to Dashboard`. Kept: dashboard `Near Me` + `EnablePush`, city/barangay `View on Map`, hierarchical context, and recovery buttons on `not-found`, `error`, `global-error`. `(home)/loading.tsx` had no button skeleton to change. New unit assertions in `tests/unit/layout-consistency.test.ts`: RED 2 failed | 6 passed (8) → GREEN 8/8 (targeted 21/21). Updated E2E selectors in `smoke.spec.ts`, `cities.spec.ts`, `source-health.spec.ts` to click `SiteHeader` tabs; live `/cities` waits ~8.6s on the offline Redis retry, so heading waits use 20s. `layout-consistency.spec.ts` measured the visible header (`[data-site-header]:visible`) to ignore Next's hidden streamed template. Live 3005: `/`, `/map`, `/cities`, `/privacy` HTTP 200, none of `View Map` / `Browse all cities` / `Back to Dashboard` in body, nav Dashboard/Map/Cities, header `32,64 1216x197` on all four. Gates: typecheck 0, lint 0 (99 antislop files, 0 violations), test 0 (410 Vitest in 49 files + 35 node tests), build 0, e2e 0 (82 passed, 2 skipped, 0 failed). Ports 3000–3005 `http=000`. |
@@ -88,6 +89,8 @@ Status after Pass 12 (2026-12-19): redundant navigation buttons are removed beca
 Status after Pass 13 (2026-12-19): the shared header is compact. `SiteHeader` is about 85.5px tall at `y=20` on desktop (was 197px at `y=64`), the brand is 40px tall (32px on mobile), and each nav tab carries one decorative Lucide icon (`LayoutGrid`, `Map`, `Building2`) that keeps the accessible name unchanged. `PAGE_CONTAINER` uses `pt-4 md:pt-5 pb-8 md:pb-10`; keep the header short and the gap under it at `mb-3 md:mb-4`.
 
 Status after Pass 14 (2026-12-19): the subtitle under the logo is gone from `SiteHeader`. The logo lockup sits vertically centered with the nav tabs (center gap 0px on desktop rows), so the desktop header is 78px tall at `y=20` (bottom 98) and the mobile header is 114px tall at `y=16` (bottom 130). The phrase remains only in non-header places (OG descriptions/tests).
+
+Status after Pass 15 (2026-12-20): the mobile layout is tighter. Mobile gutters are 12px (`px-3`), so the header/card is 366px wide on a 390px phone and 296px at 320px. The header nav is three equal tabs, and the dashboard controls sit on single rows (Near Me + Enable Notifications; All/Active/Scheduled/Pinned; All Providers/Maynilad/Manila Water). The first outage card top is 516px on 390×844 (was 806px). The outage card schedule is left-aligned on mobile and right-aligned from `md:` up. Desktop header is unchanged at `32,20 1216x78` (bottom 98).
 
 ## 4. Pass 0-Adopt verification evidence (verbatim)
 
@@ -1040,6 +1043,45 @@ ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
 .tmp-* files in the repo: 0
 ```
 
+## 7.23 Pass 15 verification evidence (verbatim)
+
+```
+RED unit: Tests 5 failed | 9 passed (14) [layout-consistency]
+RED e2e (Mobile Safari, mobile layout): Expected header width >= 360, Received 326
+GREEN unit: Test Files 1 passed (1), Tests 14 passed (14) [layout-consistency]
+E2E full: 86 passed, 2 skipped, 0 failed (Desktop Chrome + Mobile Safari)
+
+live 3005 (offline Redis overrides, current build):
+mobile 390x844:
+  /?source=fixtures       http=200 header=12,12 366x114 bottom=126 brand=151.7x32 tabs=Dashboard:108@65,Map:108@65,Cities:108@65 overflow=false
+  controlsCard=138,366x308 bottom=446; h2=458,46 bottom=504; firstCardTop=516
+  nearMe=27,190 97x44; enable=132,190 159x44 (same row)
+  status tops all 323: All 50, Active 85, Scheduled 107, Pinned 71 (h=44)
+  provider tops all 383: All Providers/Maynilad/Manila Water 106.7 each (h=44)
+  search=27,265 336x46 placeholder="Search by city, barangay…" textWidth=201 available=278 fits=true
+  scheduleAlign=left; scrollWidth=390 innerWidth=390 overflow=false
+  /map?source=fixtures    status=200 header=12,12 366x114 bottom=126 brand=151.7x32 overflow=false
+  /cities?source=fixtures status=200 header=12,12 366x114 bottom=126 brand=151.7x32 overflow=false
+  /privacy                status=200 header=12,12 366x114 bottom=126 brand=151.7x32 overflow=false
+mobile 320x800:
+  /?source=fixtures       http=200 header=12,12 296x114 bottom=126 brand=151.7x32 tabs=Dashboard:84.7@65,Map:84.7@65,Cities:84.7@65 overflow=false
+desktop 1280x900:
+  /?source=fixtures       http=200 header=32,20 1216x78 bottom=98 brand=189.6x40 tabs=Dashboard:139@37,Map:88@37,Cities:97@37 overflow=false
+  controlsCard=114,1216x271 bottom=385; firstCardTop=487; scheduleAlign=right; overflow=false
+  /map?source=fixtures    status=200 header=32,20 1216x78 bottom=98 overflow=false
+  /cities?source=fixtures status=200 header=32,20 1216x78 bottom=98 overflow=false
+  /privacy                status=200 header=32,20 1216x78 bottom=98 overflow=false
+
+typecheck=0
+lint=0       0 errors, 0 warnings; antislop: no violations in 99 file(s)
+test=0       Test Files 49 passed (49), Tests 416 passed (416); node --test: 35 pass, 0 fail
+build=0      15/15 static pages, 19 routes
+e2e=0        86 passed, 2 skipped, 0 failed
+
+ports: 3000=000 3001=000 3002=000 3003=000 3004=000 3005=000
+.tmp-* files in the repo: 0
+```
+
 ## 8. Backlog
 
 Closed and removed from this list in Pass 4: the six Rizal coordinates and the browser-clock freshness line, plus the dashboard search's gap against `Paranaque`, `Las Pinas`, `Montalban` and `Binganonan`.
@@ -1054,4 +1096,4 @@ Closed and removed from this list in Pass 8: `src/lib/seo/sitemap.ts` no longer 
 
 ## 9. Next action
 
-The app is **Release-Ready** at the Pass 14 checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B, Pass 9C, Pass 10, Pass 11, Pass 12, Pass 13 and Pass 14, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear. Pass 10 makes the scheduled Maynilad syncs reuse an isolated persistent browser profile outside the repo; check the `TubigWatch-Maynilad-Sync` run log shows `Browser profile: persistent at ...` with no lock warning.
+The app is **Release-Ready** at the Pass 15 checkpoint. Xavi audits and pushes the local commits, including Pass 9A, Pass 9B, Pass 9C, Pass 10, Pass 11, Pass 12, Pass 13, Pass 14 and Pass 15, then reads the `Scheduled Scrape` log on GitHub Actions and confirms two things: the run command is `--source=manila-water`, and `sourceStatus.maynilad` in Redis still holds the `ok` health the local job recorded. Maynilad rows come from `npm run sync:maynilad`, which reads the live Service Advisories DOM tables (Scheduled + Emergency, Septic excluded) through the `TubigWatch-Maynilad-Sync` Task Scheduler job every 6 hours on this machine. The operator ran the real sync on 2026-12-19: Redis holds 22 rows (16 Maynilad + 6 Manila Water) at `2026-12-19T07:01:40.599Z`. Pass 9C fixed why those 16 rows were missing on live `/` (one-hour Data Cache + `/api/outages` default live scrape); after deploy, hard-refresh `/` and `/api/outages` and confirm 22 outages (16 Maynilad, 6 Manila Water) appear. Pass 10 makes the scheduled Maynilad syncs reuse an isolated persistent browser profile outside the repo; check the `TubigWatch-Maynilad-Sync` run log shows `Browser profile: persistent at ...` with no lock warning.
